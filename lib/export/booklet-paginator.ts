@@ -85,7 +85,7 @@ export function buildBoardHeaderInstruction(
   const mcqCount = questions.filter((q) => q.question_type === "MCQ").length;
 
   const parts: string[] = [
-    "দ্রষ্টব্য: ডান পাশের সংখ্যা প্রশ্নের পূর্ণমান জ্ঞাপক।",
+    "দ্রষ্টব্য : ডান পাশের সংখ্যা প্রশ্নের পূর্ণমান জ্ঞাপক। প্রদত্ত উদ্দীপকগুলো মনোযোগসহকারে পড় এবং সংশ্লিষ্ট প্রশ্নগুলোর যথাযথ উত্তর দাও।",
   ];
 
   if (pattern.is_higher_math && cqCount > 0 && pattern.higher_math_sections) {
@@ -95,17 +95,13 @@ export function buildBoardHeaderInstruction(
       cqCount,
       pattern.board_cq_answer_count || cqCount
     );
-    parts.push(
-      answerTarget < cqCount
-        ? `যেকোনো ${toBanglaDigits(answerTarget)}টি প্রশ্নের উত্তর দাও।`
-        : "সকল প্রশ্নের উত্তর দাও।"
-    );
+    if (answerTarget < cqCount) {
+      parts.push(`যেকোনো ${toBanglaDigits(answerTarget)}টি প্রশ্নের উত্তর দাও।`);
+    }
   } else if (mcqCount > 0 && cqCount === 0) {
     parts.push(
       "সকল প্রশ্নের উত্তর দাও। প্রতিটি প্রশ্নের মান ১। সঠিক উত্তরপত্রে বৃত্ত ভরাট করো।"
     );
-  } else {
-    parts.push("সকল প্রশ্নের উত্তর দাও।");
   }
 
   return parts.join(" ");

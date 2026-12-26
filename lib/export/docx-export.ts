@@ -64,6 +64,7 @@ import {
   smilesToPng,
 } from "./diagram-to-png";
 import {
+  expandMultiIsomerProducts,
   inferDiagramFromText,
   normalizeMeasurementPunctuation,
   sanitizeDiagramForAntiLeak,
@@ -749,9 +750,25 @@ async function buildDocxDiagramNodes(
   }
 
   // 2. Organic Reaction: render each full step as ONE 2x composite PNG.
-  // In compact booklet mode, place 2 reactions side-by-side in a borderless 2-col table to save vertical height!
+  // In compact booklet mode, place 2 compact (<=2 structures each) reactions side-by-side;
+  // if ANY step has >=3 structures (e.g. ortho + para multi-isomer products), stack vertically
+  // at full panel width with a compact height cap so structures & labels stay crisp and readable!
   if (diagram.type === "organic_reaction") {
     const bnDigits = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+    const stepStructCounts = diagram.steps.map((s) => {
+      const exp = expandMultiIsomerProducts(
+        s.products,
+        s.reactants,
+        s.arrow_top,
+        s.arrow_bottom
+      );
+      return s.reactants.length + exp.length;
+    });
+    const canSideBySide =
+      compact &&
+      diagram.steps.length === 2 &&
+      stepStructCounts.every((c) => c <= 2);
+
     const stepPngs: Array<{
       png: NonNullable<Awaited<ReturnType<typeof renderOrganicReactionStepToPng>>>;
       note?: string;
@@ -763,8 +780,7 @@ async function buildDocxDiagramNodes(
         diagram.steps.length > 1
           ? `বিক্রিয়া ${String(sIdx + 1).replace(/[0-9]/g, (d) => bnDigits[Number(d)] ?? d)}:`
           : undefined;
-      const perStepMaxW =
-        compact && diagram.steps.length === 2 ? 175 : maxImgWidth;
+      const perStepMaxW = canSideBySide ? 175 : maxImgWidth;
 
       const compositePng = await renderOrganicReactionStepToPng(
         step,
@@ -774,7 +790,11 @@ async function buildDocxDiagramNodes(
       );
 
       if (compositePng) {
-        const maxH = compact ? 74 : 150;
+        const maxH = compact
+          ? diagram.steps.length >= 2 && !canSideBySide
+            ? 64
+            : 74
+          : 150;
         const hRatio = compositePng.height > maxH ? maxH / compositePng.height : 1;
         stepPngs.push({
           png: {
@@ -787,7 +807,7 @@ async function buildDocxDiagramNodes(
       }
     }
 
-    if (compact && stepPngs.length === 2) {
+    if (canSideBySide && stepPngs.length === 2) {
       const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
       nodes.push(
         new Table({
@@ -1809,35 +1829,69 @@ async function buildBookletBlockDocxNodes(
       );
     }
 
-    // 4. Time & Marks + Board Instruction
-    const metaLine = [
-      questionSet.duration_minutes
-        ? `সময়—${toBanglaDigits(questionSet.duration_minutes)} মিনিট`
-        : null,
+    // 4. Time (left) & Marks (right) in a clean borderless 2-col board row + Board Instruction
+    const timeText = questionSet.duration_minutes
+      ? `সময়—${toBanglaDigits(questionSet.duration_minutes)} মিনিট`
+      : "";
+    const marksText = [
       questionSet.total_marks
         ? `পূর্ণমান—${toBanglaDigits(questionSet.total_marks)}`
-        : null,
-      isTeacher ? "শিক্ষক কপি (উত্তরসহ)" : null,
+        : "",
+      isTeacher ? "(শিক্ষক কপি)" : "",
     ]
       .filter(Boolean)
-      .join("      ");
-    if (metaLine) {
+      .join(" ");
+
+    if (timeText || marksText) {
       nodes.push(
-        new Paragraph({
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 20, after: 20 },
-          children: makeTextRuns(metaLine, fontMode, {
-            bold: true,
-            size: baseSize - 1,
-            color: "000000",
-          }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: noBorders,
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 50, type: WidthType.PERCENTAGE },
+                  borders: noBorders,
+                  margins: { top: 15, bottom: 15, left: 0, right: 20 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.LEFT,
+                      spacing: { before: 0, after: 0 },
+                      children: makeTextRuns(timeText, fontMode, {
+                        bold: true,
+                        size: baseSize - 1,
+                        color: "000000",
+                      }),
+                    }),
+                  ],
+                }),
+                new TableCell({
+                  width: { size: 50, type: WidthType.PERCENTAGE },
+                  borders: noBorders,
+                  margins: { top: 15, bottom: 15, left: 20, right: 0 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.RIGHT,
+                      spacing: { before: 0, after: 0 },
+                      children: makeTextRuns(marksText, fontMode, {
+                        bold: true,
+                        size: baseSize - 1,
+                        color: "000000",
+                      }),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
         })
       );
     }
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 55 },
+        spacing: { before: 15, after: 55 },
         children: makeTextRuns(`[${block.boardInstruction}]`, fontMode, {
           italics: true,
           size: baseSize - 2,

@@ -823,7 +823,7 @@ export function stripStrayBracketMetaNotes(input: string): string {
   if (!input) return "";
   return input
     .replace(
-      /(?:^|\n)\[(?!চিত্র যুক্ত করুন)([^\]\n]{18,})\](?=\s*$)/g,
+      /(?:^|\n)\[(?!চিত্র যুক্ত করুন|দ্রষ্টব্য|বিঃ\s*দ্রঃ|পর\s*পৃষ্ঠা)([^\]\n]{18,})\](?=\s*$)/g,
       ""
     )
     .trim();

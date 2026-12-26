@@ -262,7 +262,7 @@ function renderTitrationSetupSvg(d: TitrationSetupDiagram): {
     <line x1="172" y1="78" x2="218" y2="78" stroke="#000000" stroke-width="1.2" stroke-dasharray="3,2"/>
     <text x="224" y="74" font-size="12.5" font-weight="700" fill="#000000">বুরেট: ${escXml(buretteSol)}</text>
     ${buretteInfo ? `<text x="224" y="92" font-size="11.5" font-weight="600" fill="#000000">${escXml(buretteInfo)}</text>` : ""}
-    <text x="224" y="136" font-size="11" font-weight="600" fill="#000000">← স্টপকক</text>
+    <text x="184" y="136" font-size="11" font-weight="600" fill="#000000">← স্টপকক</text>
     <line x1="190" y1="198" x2="218" y2="198" stroke="#000000" stroke-width="1.2" stroke-dasharray="3,2"/>
     <text x="224" y="194" font-size="12.5" font-weight="700" fill="#000000">কনিক্যাল ফ্লাস্ক: ${escXml(flaskSol)}</text>
     ${flaskInfo ? `<text x="224" y="211" font-size="11.5" font-weight="600" fill="#000000">${escXml(flaskInfo)}</text>` : ""}

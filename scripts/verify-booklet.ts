@@ -661,25 +661,79 @@ async function runDocxBookletVerification() {
     );
   }
 
-  // Verify CQ 3 multi-isomer expansion (ortho + para = 2 products) & CQ 4 masked box for যৌগ X
-  const expandedIso = expandMultiIsomerProducts([
-    {
-      smiles: "O=[N+]([O-])c1ccc(Cl)cc1",
-      formula: "C6H4ClNO2",
-      label: "অর্থো ও প্যারা-ক্লোরোনাইট্রোবেনজিন",
-    },
-  ]);
+  // Verify CQ 3 multi-isomer expansion (ortho + para = 2 products): MUST keep Cl and NEVER draw erroneous OH!
+  const expandedIso = expandMultiIsomerProducts(
+    [
+      {
+        smiles: "O=[N+]([O-])c1ccc(Cl)cc1",
+        formula: "C6H4ClNO2",
+        label: "অর্থো ও প্যারা-ক্লোরোনাইট্রোবেনজিন",
+      },
+    ],
+    [{ smiles: "Clc1ccccc1", formula: "C6H5Cl", label: "যৌগ B (ক্লোরোবেনজিন)" }],
+    "গাঢ় HNO_3 + H_2SO_4"
+  );
   assert.equal(expandedIso.length, 2, "Expected ortho + para expanded to 2 structures");
   assert.ok(expandedIso[0].label?.includes("অর্থো") && expandedIso[1].label?.includes("প্যারা"));
-
-  const q4Mask = getMaskedMoleculeBoxLabel(
-    { smiles: "CCO", formula: "C2H5OH", label: "যৌগ X" },
-    {
-      stimulusText: ccccccCqs[3].stimulus_text,
-      subQuestionsText: "গ) উদ্দীপকের যৌগ X এর গাঠনিক সংকেত ও নাম লেখো।",
-    }
+  for (const iso of expandedIso) {
+    assert.ok(iso.smiles.includes("Cl"), `CQ 3 ortho/para SMILES must contain Cl, got: ${iso.smiles}`);
+    const isoSvg = Molecule.fromSmiles(iso.smiles).toSVG(140, 100);
+    assert.ok(isoSvg.includes(">Cl<") || isoSvg.includes("Cl"), `CQ 3 SVG must render Cl for ${iso.label}`);
+    assert.equal(
+      />OH<|>HO</.test(isoSvg),
+      false,
+      `CQ 3 chloronitrobenzene SVG must NEVER contain erroneous OH! SMILES=${iso.smiles}`
+    );
+  }
+  // Verify phenol nitration still properly preserves OH, and toluene preserves CH3
+  const phenolIso = expandMultiIsomerProducts(
+    [{ smiles: "O=[N+]([O-])c1ccc(O)cc1", label: "অর্থো ও প্যারা-নাইট্রোফেনল" }],
+    [{ smiles: "Oc1ccccc1", label: "ফেনল" }],
+    "HNO3"
   );
-  assert.equal(q4Mask, "যৌগ X", "CQ 4 product X must be masked when structural formula is asked");
+  assert.ok(phenolIso[0].smiles.endsWith("O") && phenolIso[1].smiles.includes("(O)"));
+
+  // Verify CQ 4 Anti-Leak for REACTANT `যৌগ X` (ozonolysis: যৌগ X --(O3, Zn/H2O)--> প্রোপানোন + ইথানাল)
+  const q4ReactantMask = getMaskedMoleculeBoxLabel(
+    { smiles: "CC(C)=CC", formula: "C5H10", label: "যৌগ X" },
+    {
+      stimulusText: "একটি অ্যালকিন যৌগ X-কে ওজোনোলাইসিস করলে প্রোপানোন ও ইথানাল উৎপন্ন হয়।",
+      subQuestionsText: "(খ) যৌগ X এর গাঠনিক সংকেত ও নাম লেখো।",
+    },
+    false
+  );
+  assert.equal(
+    q4ReactantMask,
+    "যৌগ X",
+    "CQ 4 reactant যৌগ X MUST be masked as [ যৌগ X ] when (খ) asks for its structural formula"
+  );
+  const q4ProdNotMasked = getMaskedMoleculeBoxLabel(
+    { smiles: "CC(=O)C", formula: "CH3COCH3", label: "প্রোপানোন" },
+    {
+      stimulusText: "একটি অ্যালকিন যৌগ X-কে ওজোনোলাইসিস করলে প্রোপানোন ও ইথানাল উৎপন্ন হয়।",
+      subQuestionsText: "(খ) যৌগ X এর গাঠনিক সংকেত ও নাম লেখো।",
+    },
+    true
+  );
+  assert.equal(q4ProdNotMasked, null, "Known ozonolysis product প্রোপানোন must NOT be masked");
+
+  // Verify CQ 5 titration SVG stopcock arrow is close to stopcock (x="184")
+  const q5SvgOut = renderApparatusSvgString(q5Masked);
+  assert.ok(q5SvgOut && q5SvgOut.svg.includes('x="184" y="136"'), "CQ 5 stopcock arrow must be close to stopcock (x=184)");
+
+  // Verify Unicode booklet header explicitly contains `[দ্রষ্টব্য :`
+  const chemUnicodeDoc = await buildBookletDocx(dummyMeta, ccccccCqs, {
+    fontMode: "unicode",
+    copyMode: "student",
+    columns: 1,
+    bookletPreset: "a4_fold",
+    subjectCode: "১৭৭",
+  });
+  const chemUnicodeXml = readZipEntryUtf8(await Packer.toBuffer(chemUnicodeDoc), "word/document.xml") ?? "";
+  assert.ok(
+    chemUnicodeXml.includes("[দ্রষ্টব্য :"),
+    "Page 1 board header must contain `[দ্রষ্টব্য :`"
+  );
 
   // 5b. Full Option 3 Bijoy Booklet DOCX Build & ZIP inspection
   const cccPack = buildBookletPagesEstimated(dummyMeta, ccccccCqs, "a4_fold", {

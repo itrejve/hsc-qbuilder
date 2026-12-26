@@ -195,20 +195,21 @@ export function inferDiagramFromText(
 }
 
 /**
- * Checks whether a molecule in an organic reaction should have its 2D skeletal
- * structure MASKED as `[ যৌগ X ]` / `[ ? ]` because the sub-questions ask students
- * to draw/identify its structural formula!
+ * Checks whether a molecule (reactant OR product) in an organic reaction should have its
+ * 2D skeletal structure MASKED as `[ যৌগ X ]` / `[ ? ]` because the sub-questions ask
+ * students to draw/identify its structural formula or name!
  */
 export function getMaskedMoleculeBoxLabel(
   mol: OrganicReactionDiagram["steps"][number]["products"][number],
-  context?: { stimulusText?: string | null; subQuestionsText?: string | null }
+  context?: { stimulusText?: string | null; subQuestionsText?: string | null },
+  isProduct = true
 ): string | null {
   const subQ = context?.subQuestionsText ?? "";
   const stim = context?.stimulusText ?? "";
   if (!subQ) return null;
 
   const asksStructure =
-    /(?:গাঠনিক\s*সংকেত|গঠন\s*আঁক|গঠন\s*লেখ|সংকেত\s*ও\s*নাম|যৌগ\s*['‘"]?[A-Zক-ঘ]['’"]?\s*(?:শনাক্ত|কী|নির্ণয়))/i.test(
+    /(?:গাঠনিক\s*সংকেত|গঠন\s*আঁক|গঠন\s*লেখ|সংকেত\s*ও\s*নাম|যৌগ\s*['‘"]?[A-Zক-ঘ]['’"]?\s*(?:শনাক্ত|কী|নির্ণয়)|['‘"]?[A-Z]['’"]?\s*এর\s*(?:গাঠনিক\s*সংকেত|গঠন|সংকেত\s*ও\s*নাম))/i.test(
       subQ
     );
   if (!asksStructure) return null;
@@ -216,45 +217,167 @@ export function getMaskedMoleculeBoxLabel(
   const label = (mol.label ?? "").trim();
   const formula = (mol.formula ?? "").trim();
 
-  // Extract unknown variable letter asked in sub-questions (e.g. "যৌগ X" or "X এর গাঠনিক সংকেত")
-  const askedVarMatch = subQ.match(
-    /(?:যৌগ\s*['‘"]?([A-Z])['’"]?|['‘"]?([A-Z])['’"]?\s*এর\s*গাঠনিক\s*সংকেত)/
+  // Extract ALL unknown variable letters asked in sub-questions (e.g. "যৌগ X এর গাঠনিক সংকেত ও নাম লেখো")
+  const askedVars = new Set<string>();
+  const varMatches = subQ.matchAll(
+    /(?:যৌগ\s*['‘"]?([A-Z])['’"]?|['‘"]?([A-Z])['’"]?\s*এর\s*(?:গাঠনিক\s*সংকেত|গঠন|সংকেত\s*ও\s*নাম|শনাক্ত))/g
   );
-  const askedVar = askedVarMatch?.[1] || askedVarMatch?.[2] || null;
+  for (const m of varMatches) {
+    const v = m[1] || m[2];
+    if (v) askedVars.add(v);
+  }
 
-  if (askedVar) {
+  for (const askedVar of askedVars) {
     const varRegex = new RegExp(`(?:যৌগ\\s*)?['‘"]?\\b${askedVar}\\b['’"]?`);
     if (varRegex.test(label) || varRegex.test(formula)) {
-      return `যৌগ ${askedVar}`;
+      // Mask unless the stimulus itself already explicitly gave the molecule's exact structural formula
+      const explicitStructInStim =
+        formula.length >= 6 &&
+        /[=\-#]/.test(formula) &&
+        stim.includes(formula);
+      if (!explicitStructInStim) {
+        return `যৌগ ${askedVar}`;
+      }
     }
   }
 
   // Also mask if label explicitly names an unknown symbol like `যৌগ X`, `যৌগ A`, `যৌগ D`, `?`
-  const explicitUnknown = label.match(/^(?:যৌগ\s*['‘"]?([A-Z])['’"]?|([A-Z])|\?)$/);
+  const explicitUnknown = label.match(
+    /^(?:যৌগ\s*['‘"]?([A-Z])['’"]?|([A-Z])|\?)$/
+  );
   if (explicitUnknown) {
     const sym = explicitUnknown[1] || explicitUnknown[2];
     return sym ? `যৌগ ${sym}` : "?";
   }
 
-  // If sub-question asks for structural formula and product's formula/name is NOT revealed in stimulus
+  // For products only: if sub-question asks for structural formula and product's name is NOT revealed in stimulus
   if (
+    isProduct &&
     /গাঠনিক\s*সংকেত|গঠন\s*আঁক/i.test(subQ) &&
     label &&
     !stim.includes(label) &&
     !/(?:H2O|H₂O|NaCl|KBr|HCl|CO2|CO₂)/i.test(formula || label)
   ) {
-    return askedVar ? `যৌগ ${askedVar}` : "উৎপাদ (?)";
+    const firstVar = [...askedVars][0];
+    return firstVar ? `যৌগ ${firstVar}` : "উৎপাদ (?)";
   }
 
   return null;
 }
 
 /**
+ * Detects the original substituent group on a monosubstituted benzene ring
+ * without ever confusing nitro oxygens (`O=[N+]([O-])`) for a hydroxyl (`-OH`) group.
+ */
+function detectRingSubstituent(
+  productLabel: string,
+  productSmiles: string,
+  reactants?: OrganicReactionDiagram["steps"][number]["reactants"]
+): string {
+  const reactantSmiles = (reactants ?? [])
+    .map((r) => (r.smiles ?? "").trim())
+    .join(" ");
+  const reactantText = (reactants ?? [])
+    .map((r) => `${r.label ?? ""} ${r.formula ?? ""}`)
+    .join(" ");
+
+  // 1. Check reactant SMILES & labels FIRST (highest fidelity: preserves the true starting group!)
+  if (
+    /Clc1|c1ccccc1Cl|C6H5Cl|ক্লোরোবেনজিন|chlorobenzene/i.test(
+      `${reactantSmiles} ${reactantText}`
+    )
+  ) {
+    return "Cl";
+  }
+  if (
+    /Brc1|c1ccccc1Br|C6H5Br|ব্রোমোবেনজিন|bromobenzene/i.test(
+      `${reactantSmiles} ${reactantText}`
+    )
+  ) {
+    return "Br";
+  }
+  if (
+    /COc1|c1ccccc1OC|C6H5OCH3|অ্যানিসোল|anisole|মিথক্সি/i.test(
+      `${reactantSmiles} ${reactantText}`
+    )
+  ) {
+    return "OC";
+  }
+  if (
+    /Oc1ccccc1|c1ccccc1O\b|C6H5OH|ফেনল|phenol/i.test(
+      `${reactantSmiles} ${reactantText}`
+    )
+  ) {
+    return "O";
+  }
+  if (
+    /Nc1ccccc1|c1ccccc1N\b|C6H5NH2|অ্যানিলিন|aniline/i.test(
+      `${reactantSmiles} ${reactantText}`
+    )
+  ) {
+    return "N";
+  }
+  if (
+    /(?:^|\s)Cc1ccccc1|c1ccccc1C\b|C6H5CH3|টলুইন|toluene/i.test(
+      `${reactantSmiles} ${reactantText}`
+    )
+  ) {
+    return "C";
+  }
+
+  // 2. Check product label (e.g. "অর্থো ও প্যারা-ক্লোরোনাইট্রোবেনজিন")
+  if (/ক্লোরো|chloro/i.test(productLabel)) return "Cl";
+  if (/ব্রোমো|bromo/i.test(productLabel)) return "Br";
+  if (/অ্যানিসোল|মিথক্সি|anisole|methoxy/i.test(productLabel)) return "OC";
+  if (/ফেনল|হাইড্রক্সি|phenol|hydroxy/i.test(productLabel)) return "O";
+  if (/অ্যানিলিন|অ্যামিনো|aniline|amino/i.test(productLabel)) return "N";
+  if (/টলুইন|মিথাইল|toluene|methyl/i.test(productLabel)) return "C";
+
+  // 3. Fallback: inspect product SMILES after stripping nitro/sulfonyl oxygens so `O=` never triggers `-OH`!
+  const strippedSm = productSmiles
+    .replace(/O=\[N\+\]\(\[O-\]\)/g, "")
+    .replace(/\[O-\]\[N\+\]\(=O\)/g, "")
+    .replace(/\[N\+\]\(=O\)\[O-\]/g, "")
+    .replace(/O=S\(=O\)\(O\)/g, "");
+
+  if (/Cl/.test(strippedSm)) return "Cl";
+  if (/Br/.test(strippedSm)) return "Br";
+  if (/OC/.test(strippedSm)) return "OC";
+  if (/Oc1|c1[c0-9()]*O(?![=])/.test(strippedSm)) return "O";
+  if (/Nc1|c1[c0-9()]*N(?![+])/.test(strippedSm)) return "N";
+  if (/Cc1|c1[c0-9()]*C/.test(strippedSm)) return "C";
+
+  return "Cl";
+}
+
+/**
+ * Detects the incoming electrophile substituent (default: `-NO₂` for nitration).
+ */
+function detectIncomingElectrophile(
+  productLabel: string,
+  baseSub: string,
+  arrowTop?: string,
+  arrowBottom?: string
+): string {
+  const hint = `${productLabel} ${arrowTop ?? ""} ${arrowBottom ?? ""}`;
+  if (/HNO[_₀-₉3]|নাইট্রো|nitro/i.test(hint)) return "O=[N+]([O-])";
+  if (/SO[_₀-₉3]|সালফো|sulfo/i.test(hint)) return "O=S(=O)(O)";
+  if (/CH3COCl|CH₃COCl|অ্যাসিটাইল|acetyl/i.test(hint)) return "CC(=O)";
+  if (/Br[_₀-₉2]|ব্রোমো|bromo/i.test(hint) && baseSub !== "Br") return "Br";
+  if (/Cl[_₀-₉2]|ক্লোরো|chloro/i.test(hint) && baseSub !== "Cl") return "Cl";
+  if (/CH3Cl|CH₃Cl|মিথাইল|methyl/i.test(hint) && baseSub !== "C") return "C";
+  return "O=[N+]([O-])";
+}
+
+/**
  * Expands a single `"অর্থো ও প্যারা-..."` organic reaction product into TWO side-by-side
- * isomer products (ortho + para) so both structures are drawn with `+` between them!
+ * isomer products (ortho + para), strictly preserving the reactant's real substituent group!
  */
 export function expandMultiIsomerProducts(
-  products: OrganicReactionDiagram["steps"][number]["products"]
+  products: OrganicReactionDiagram["steps"][number]["products"],
+  reactants?: OrganicReactionDiagram["steps"][number]["reactants"],
+  arrowTop?: string,
+  arrowBottom?: string
 ): OrganicReactionDiagram["steps"][number]["products"] {
   if (products.length !== 1) return products;
   const p = products[0];
@@ -268,24 +391,17 @@ export function expandMultiIsomerProducts(
     .replace(/ortho\s*(?:and|&)\s*para[-\s]*/i, "")
     .trim();
 
-  // Detect substituent on benzene ring from SMILES or name
   const sm = (p.smiles ?? "").trim();
-  let orthoSmiles = "O=[N+]([O-])c1ccccc1Cl";
-  let paraSmiles = "O=[N+]([O-])c1ccc(Cl)cc1";
+  const baseSub = detectRingSubstituent(label, sm, reactants);
+  const incomingSub = detectIncomingElectrophile(
+    label,
+    baseSub,
+    arrowTop,
+    arrowBottom
+  );
 
-  if (/ফেনল|phenol/i.test(label) || /\bO\b|Oc1/.test(sm)) {
-    orthoSmiles = "O=[N+]([O-])c1ccccc1O";
-    paraSmiles = "O=[N+]([O-])c1ccc(O)cc1";
-  } else if (/টলুইন|toluene/i.test(label) || /Cc1/.test(sm)) {
-    orthoSmiles = "O=[N+]([O-])c1ccccc1C";
-    paraSmiles = "O=[N+]([O-])c1ccc(C)cc1";
-  } else if (/অ্যানিলিন|aniline/i.test(label) || /Nc1/.test(sm)) {
-    orthoSmiles = "O=[N+]([O-])c1ccccc1N";
-    paraSmiles = "O=[N+]([O-])c1ccc(N)cc1";
-  } else if (/ব্রোমো|bromo/i.test(label) || /Br/.test(sm)) {
-    orthoSmiles = "O=[N+]([O-])c1ccccc1Br";
-    paraSmiles = "O=[N+]([O-])c1ccc(Br)cc1";
-  }
+  const orthoSmiles = `${incomingSub}c1ccccc1${baseSub}`;
+  const paraSmiles = `${incomingSub}c1ccc(${baseSub})cc1`;
 
   return [
     {
@@ -361,7 +477,12 @@ export function sanitizeDiagramForAntiLeak(
       ...diagram,
       steps: diagram.steps.map((step) => ({
         ...step,
-        products: expandMultiIsomerProducts(step.products),
+        products: expandMultiIsomerProducts(
+          step.products,
+          step.reactants,
+          step.arrow_top,
+          step.arrow_bottom
+        ),
       })),
     };
   }

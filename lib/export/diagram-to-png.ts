@@ -219,7 +219,12 @@ export async function renderOrganicReactionStepToPng(
   maxWidth = 440,
   context?: { stimulusText?: string | null; subQuestionsText?: string | null }
 ): Promise<PngImageData | null> {
-  const expandedProducts = expandMultiIsomerProducts(step.products);
+  const expandedProducts = expandMultiIsomerProducts(
+    step.products,
+    step.reactants,
+    step.arrow_top,
+    step.arrow_bottom
+  );
 
   if (typeof window === "undefined" || typeof document === "undefined") {
     const estW = Math.min(maxWidth, 340);
@@ -278,11 +283,10 @@ export async function renderOrganicReactionStepToPng(
       mol: OrganicReactionDiagram["steps"][number]["reactants"][number],
       isProduct: boolean
     ) => {
-      // Anti-Leak: if sub-questions ask for the structural formula of this unknown product,
-      // draw a clean masked placeholder box `[ যৌগ X ]` instead of leaking its 2D structure!
-      const maskedLabel = isProduct
-        ? getMaskedMoleculeBoxLabel(mol, context)
-        : null;
+      // Anti-Leak: if sub-questions ask for the structural formula/name of this unknown
+      // reactant OR product (e.g. CQ 4 ozonolysis reactant `যৌগ X`), draw a clean masked
+      // placeholder box `[ যৌগ X ]` instead of leaking its 2D skeletal structure!
+      const maskedLabel = getMaskedMoleculeBoxLabel(mol, context, isProduct);
       if (maskedLabel) {
         const boxX = cursorX + 10;
         const boxY = molTopY + 14;
