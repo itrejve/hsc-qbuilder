@@ -257,6 +257,14 @@ export const matchTableDiagramSchema = z.object({
   rows: z.array(z.array(z.string()).min(2)).min(1),
 });
 
+export const bohrAtomDiagramSchema = z.object({
+  type: z.literal("bohr_atom"),
+  title: z.string().optional(),
+  nucleus_label: z.string().optional(),
+  shells: z.coerce.number().int().min(2).max(4).optional().default(3),
+  transition_label: z.string().optional(),
+});
+
 export const diagramSchema = z.discriminatedUnion("type", [
   chemicalReactionDiagramSchema,
   organicReactionDiagramSchema,
@@ -275,6 +283,7 @@ export const diagramSchema = z.discriminatedUnion("type", [
   vennDiagramSchema,
   biologySchematicDiagramSchema,
   matchTableDiagramSchema,
+  bohrAtomDiagramSchema,
 ]);
 
 export type ChemicalReactionDiagram = z.infer<
@@ -306,6 +315,7 @@ export type BiologySchematicDiagram = z.infer<
   typeof biologySchematicDiagramSchema
 >;
 export type MatchTableDiagram = z.infer<typeof matchTableDiagramSchema>;
+export type BohrAtomDiagram = z.infer<typeof bohrAtomDiagramSchema>;
 export type QuestionDiagram = z.infer<typeof diagramSchema>;
 
 const TYPE_ALIAS_MAP: Readonly<Record<string, string>> = {
@@ -371,6 +381,9 @@ const TYPE_ALIAS_MAP: Readonly<Record<string, string>> = {
   dna: "biology_schematic",
   match_column: "match_table",
   substitution_table: "match_table",
+  bohr: "bohr_atom",
+  bohr_model: "bohr_atom",
+  atom_model: "bohr_atom",
 };
 
 function asString(val: unknown): string | undefined {

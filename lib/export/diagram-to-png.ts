@@ -256,15 +256,15 @@ export async function renderOrganicReactionStepToPng(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.scale(scale, scale);
 
-    // Subtle border
-    ctx.strokeStyle = "#E2E8F0";
+    // Clean monochrome border
+    ctx.strokeStyle = "#000000";
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, totalRawW - 1, totalRawH - 1);
 
     const fontFamily = '"Hind Siliguri", "Nirmala UI", Arial, sans-serif';
 
     if (stepLabel) {
-      ctx.fillStyle = "#065F46";
+      ctx.fillStyle = "#000000";
       ctx.font = `700 12px ${fontFamily}`;
       ctx.textAlign = "left";
       ctx.fillText(stepLabel, 12, 17);

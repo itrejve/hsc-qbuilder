@@ -86,6 +86,8 @@ export interface DocxExportOptions {
   subjectCode?: string;
   setCode?: McqSetCode;
   printSideFilter?: BookletPrintSideFilter;
+  /** Optional "[পর পৃষ্ঠা দ্রষ্টব্য]" footer notice — strictly disabled (false) by default. */
+  showNextPageNote?: boolean;
 }
 
 const UNICODE_FONT_OBJ = {
@@ -1652,70 +1654,182 @@ async function buildBookletBlockDocxNodes(
   const diagramCols: ExportColumnLayout = 2;
 
   if (block.kind === "header") {
-    if (questionSet.institute_name) {
+    const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+    const thinBlack = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
+    const boxBorders = {
+      top: thinBlack,
+      bottom: thinBlack,
+      left: thinBlack,
+      right: thinBlack,
+    };
+    const noBorders = {
+      top: noBorder,
+      bottom: noBorder,
+      left: noBorder,
+      right: noBorder,
+      insideHorizontal: noBorder,
+      insideVertical: noBorder,
+    };
+
+    // 1. Top 3-col borderless board header row: [Institute Box] | [Title] | [Year/Serial]
+    const instShort = questionSet.institute_name?.trim() || "";
+    const yearMatch = (questionSet.title ?? "").match(/20\d{2}|২০\d{2}/);
+    const yearLabel = yearMatch ? toBanglaDigits(yearMatch[0]) : "";
+    if (instShort || yearLabel) {
       nodes.push(
-        new Paragraph({
-          alignment: AlignmentType.CENTER,
-          spacing: { after: 30 },
-          children: makeTextRuns(questionSet.institute_name, fontMode, {
-            bold: true,
-            size: baseSize + 1,
-            color: "0F172A",
-          }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: noBorders,
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 36, type: WidthType.PERCENTAGE },
+                  borders: instShort ? boxBorders : noBorders,
+                  margins: { top: 20, bottom: 20, left: 45, right: 45 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { before: 0, after: 0 },
+                      children: makeTextRuns(instShort, fontMode, {
+                        bold: true,
+                        size: baseSize - 2,
+                        color: "000000",
+                      }),
+                    }),
+                  ],
+                }),
+                new TableCell({
+                  width: { size: 42, type: WidthType.PERCENTAGE },
+                  borders: noBorders,
+                  children: [new Paragraph({ children: [] })],
+                }),
+                new TableCell({
+                  width: { size: 22, type: WidthType.PERCENTAGE },
+                  borders: noBorders,
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.RIGHT,
+                      spacing: { before: 0, after: 0 },
+                      children: makeTextRuns(yearLabel, fontMode, {
+                        bold: true,
+                        size: baseSize - 1,
+                        color: "000000",
+                      }),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
         })
       );
     }
+
+    // 2. Centered Board Title + Subject (সৃজনশীল) + Paper
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 30 },
+        spacing: { before: 25, after: 15 },
         children: makeTextRuns(questionSet.title || "HSC প্রশ্নপত্র", fontMode, {
           bold: true,
-          size: baseSize + 4,
-          color: "0F172A",
+          size: baseSize + 3,
+          color: "000000",
         }),
       })
     );
-    const subLine = [
-      questionSet.paper_subject,
-      questionSet.chapter_topic,
-      block.subjectCode ? `বিষয় কোড: ${block.subjectCode}` : null,
-    ]
-      .filter(Boolean)
-      .join(" — ");
-    if (subLine) {
+
+    const subjectLine = questionSet.paper_subject
+      ? `${questionSet.paper_subject} (সৃজনশীল)`
+      : questionSet.chapter_topic || "";
+    if (subjectLine) {
       nodes.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          spacing: { after: 40 },
-          children: makeTextRuns(subLine, fontMode, {
+          spacing: { after: 15 },
+          children: makeTextRuns(subjectLine, fontMode, {
             bold: true,
-            size: baseSize,
-            color: "1E293B",
+            size: baseSize + 1,
+            color: "000000",
           }),
         })
       );
     }
+
+    // 3. Right-aligned Subject Code with 3 separate bordered table cells (<w:tcBorders>, ZERO <w:pBdr>!)
+    const rawCodeDigits = (block.subjectCode ?? "").trim().replace(/\s+/g, "");
+    if (rawCodeDigits.length > 0) {
+      const codeChars = toBanglaDigits(rawCodeDigits).slice(0, 3).split("");
+      while (codeChars.length < 3) codeChars.unshift("০");
+      nodes.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: noBorders,
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 70, type: WidthType.PERCENTAGE },
+                  borders: noBorders,
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.RIGHT,
+                      spacing: { before: 0, after: 0 },
+                      children: makeTextRuns("বিষয় কোড :", fontMode, {
+                        bold: true,
+                        size: baseSize - 1,
+                        color: "000000",
+                      }),
+                    }),
+                  ],
+                }),
+                ...codeChars.map(
+                  (digit) =>
+                    new TableCell({
+                      width: { size: 10, type: WidthType.PERCENTAGE },
+                      borders: boxBorders,
+                      margins: { top: 15, bottom: 15, left: 25, right: 25 },
+                      children: [
+                        new Paragraph({
+                          alignment: AlignmentType.CENTER,
+                          spacing: { before: 0, after: 0 },
+                          children: makeTextRuns(digit, fontMode, {
+                            bold: true,
+                            size: baseSize - 1,
+                            color: "000000",
+                          }),
+                        }),
+                      ],
+                    })
+                ),
+              ],
+            }),
+          ],
+        })
+      );
+    }
+
+    // 4. Time & Marks + Board Instruction
     const metaLine = [
       questionSet.duration_minutes
-        ? `সময় — ${toBanglaDigits(questionSet.duration_minutes)} মিনিট`
+        ? `সময়—${toBanglaDigits(questionSet.duration_minutes)} মিনিট`
         : null,
       questionSet.total_marks
-        ? `পূর্ণমান — ${toBanglaDigits(questionSet.total_marks)}`
+        ? `পূর্ণমান—${toBanglaDigits(questionSet.total_marks)}`
         : null,
       isTeacher ? "শিক্ষক কপি (উত্তরসহ)" : null,
     ]
       .filter(Boolean)
-      .join("   |   ");
+      .join("      ");
     if (metaLine) {
       nodes.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          spacing: { before: 20, after: 40 },
+          spacing: { before: 20, after: 20 },
           children: makeTextRuns(metaLine, fontMode, {
             bold: true,
             size: baseSize - 1,
-            color: "0F172A",
+            color: "000000",
           }),
         })
       );
@@ -1723,11 +1837,11 @@ async function buildBookletBlockDocxNodes(
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 110 },
+        spacing: { after: 55 },
         children: makeTextRuns(`[${block.boardInstruction}]`, fontMode, {
           italics: true,
           size: baseSize - 2,
-          color: "334155",
+          color: "000000",
         }),
       })
     );
@@ -1962,15 +2076,57 @@ async function buildBookletBlockDocxNodes(
           : block.partMode === "split_tail"
             ? allParts.slice(splitCount)
             : allParts;
-      for (const sub of cqParts) {
+      if (cqParts.length > 0) {
+        const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+        const noBorders = {
+          top: noBorder,
+          bottom: noBorder,
+          left: noBorder,
+          right: noBorder,
+          insideHorizontal: noBorder,
+          insideVertical: noBorder,
+        };
         nodes.push(
-          new Paragraph({
-            indent: { left: 110 },
-            spacing: { after: 16, line: lineTwip },
-            children: makeTextRuns(
-              `${sub.label}) ${sub.text}  [${toBanglaDigits(sub.marks)}]`,
-              fontMode,
-              { size: baseSize }
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: noBorders,
+            rows: cqParts.map(
+              (sub) =>
+                new TableRow({
+                  children: [
+                    new TableCell({
+                      width: { size: 90, type: WidthType.PERCENTAGE },
+                      borders: noBorders,
+                      margins: { top: 8, bottom: 10, left: 60, right: 20 },
+                      children: [
+                        new Paragraph({
+                          spacing: { before: 0, after: 0, line: lineTwip },
+                          children: makeTextRuns(
+                            `(${sub.label}) ${sub.text}`,
+                            fontMode,
+                            { size: baseSize, color: "000000" }
+                          ),
+                        }),
+                      ],
+                    }),
+                    new TableCell({
+                      width: { size: 10, type: WidthType.PERCENTAGE },
+                      borders: noBorders,
+                      margins: { top: 8, bottom: 10, left: 10, right: 10 },
+                      children: [
+                        new Paragraph({
+                          alignment: AlignmentType.RIGHT,
+                          spacing: { before: 0, after: 0, line: lineTwip },
+                          children: makeTextRuns(
+                            toBanglaDigits(sub.marks),
+                            fontMode,
+                            { size: baseSize, color: "000000" }
+                          ),
+                        }),
+                      ],
+                    }),
+                  ],
+                })
             ),
           })
         );
@@ -2036,7 +2192,8 @@ async function buildBookletPanelCellChildren(
   fontMode: DocxFontMode,
   isTeacher: boolean,
   preset: BookletPresetConfig,
-  density: BookletDensity = "compact"
+  density: BookletDensity = "compact",
+  showNextPageNote: boolean = false
 ): Promise<Array<Paragraph | Table>> {
   const cellNodes: Array<Paragraph | Table> = [];
 
@@ -2048,34 +2205,76 @@ async function buildBookletPanelCellChildren(
         children: [],
       })
     );
-  } else {
-    for (const blk of page.blocks) {
-      cellNodes.push(
-        ...(await buildBookletBlockDocxNodes(
-          blk,
-          questionSet,
-          fontMode,
-          isTeacher,
-          preset,
-          density
-        ))
-      );
-    }
+    return cellNodes;
   }
 
-  void totalContentPages;
-  const footerText = page ? `— ${toBanglaDigits(page.pageNumber)} —` : "";
+  // Board-style top page number on pages 2, 3, 4 (plain Bengali digit only, no dashes; Page 1 has no top number)
+  if (page.pageNumber > 1) {
+    cellNodes.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 0, after: 20 },
+        children: makeTextRuns(toBanglaDigits(page.pageNumber), fontMode, {
+          bold: true,
+          size: preset.docxFontSizeHalfPt,
+          color: "000000",
+        }),
+      })
+    );
+  }
 
-  cellNodes.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 100, after: 0 },
-      children: makeTextRuns(footerText, fontMode, {
-        size: preset.docxFontSizeHalfPt - 2,
-        color: "475569",
-      }),
-    })
+  const hasCq = page.blocks.some(
+    (b) => b.kind === "question" && b.question.question_type === "CQ"
   );
+  let insertedMarksHeader = false;
+
+  for (const blk of page.blocks) {
+    if (
+      hasCq &&
+      !insertedMarksHeader &&
+      blk.kind !== "header" &&
+      blk.kind !== "section_banner"
+    ) {
+      insertedMarksHeader = true;
+      cellNodes.push(
+        new Paragraph({
+          alignment: AlignmentType.RIGHT,
+          spacing: { before: 0, after: 15 },
+          children: makeTextRuns("নম্বর", fontMode, {
+            bold: true,
+            size: preset.docxFontSizeHalfPt - 2,
+            color: "000000",
+          }),
+        })
+      );
+    }
+
+    cellNodes.push(
+      ...(await buildBookletBlockDocxNodes(
+        blk,
+        questionSet,
+        fontMode,
+        isTeacher,
+        preset,
+        density
+      ))
+    );
+  }
+
+  // Optional "[পর পৃষ্ঠা দ্রষ্টব্য]" — strictly OFF by default
+  if (showNextPageNote && page.pageNumber < totalContentPages) {
+    cellNodes.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { before: 60, after: 0 },
+        children: makeTextRuns("[পর পৃষ্ঠা দ্রষ্টব্য]", fontMode, {
+          italics: true,
+          size: preset.docxFontSizeHalfPt - 2,
+          color: "000000",
+        }),
+      })
+    );
+  }
 
   return cellNodes;
 }
@@ -2133,7 +2332,8 @@ export async function buildBookletDocx(
       fontMode,
       isTeacher,
       preset,
-      density
+      density,
+      Boolean(options.showNextPageNote)
     );
     const rightChildren = await buildBookletPanelCellChildren(
       pageByNum.get(spread.rightPage),
@@ -2142,7 +2342,8 @@ export async function buildBookletDocx(
       fontMode,
       isTeacher,
       preset,
-      density
+      density,
+      Boolean(options.showNextPageNote)
     );
 
     const spreadTable = new Table({

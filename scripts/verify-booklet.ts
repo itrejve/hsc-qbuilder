@@ -538,7 +538,14 @@ async function runDocxBookletVerification() {
         "দুটি কাঁচপাত্র একটি স্টপকক দ্বারা যুক্ত আছে:\nপাত্র A: N2 (1.5 atm, 2 L, 27°C) | পাত্র B: O2 (2.0 atm, 3 L, 27°C)",
       stimulus_meta: {}, // NO mock diagram_spec -> Layer B deterministic parser MUST infer gas_container!
     },
-    { ...dummyCqQuestions[1], id: "ccc-q2", position: 2, stimulus_meta: {} },
+    {
+      ...dummyCqQuestions[1],
+      id: "ccc-q2",
+      position: 2,
+      stimulus_text:
+        "দ্রাব্যতা গুণফল 4.2×10⁻³ M, একক mol⁴L⁻⁴ এবং বিক্রিয়ার এনথালপি -92 kJ mol⁻¹।",
+      stimulus_meta: {},
+    },
     {
       ...dummyCqQuestions[2],
       id: "ccc-q3",
@@ -646,6 +653,12 @@ async function runDocxBookletVerification() {
       false,
       `Broken unescaped double-quote inside style attribute in ${d.type} SVG`
     );
+    // Pure monochrome board line-art check (zero emerald/blue/amber/yellow fills)
+    assert.equal(
+      /#065F46|#0284C7|#D97706|#E0F2FE|#FEF3C7|#FEF9C3/i.test(svgOut.svg),
+      false,
+      `Non-monochrome color found in ${d.type} board line-art SVG`
+    );
   }
 
   // Verify CQ 3 multi-isomer expansion (ortho + para = 2 products) & CQ 4 masked box for যৌগ X
@@ -684,6 +697,7 @@ async function runDocxBookletVerification() {
     copyMode: "student",
     columns: 1,
     bookletPreset: "a4_fold",
+    subjectCode: "১৭৭",
   });
   const chemBuf = await Packer.toBuffer(chemDoc);
   const chemXml = readZipEntryUtf8(chemBuf, "word/document.xml") ?? "";
@@ -697,9 +711,15 @@ async function runDocxBookletVerification() {
   assert.equal((chemXml.match(/<w:u[\s/>]/g) ?? []).length, 0, "Expected 0 <w:u> underline tags");
   assert.equal((chemXml.match(/<w:pBdr[\s/>]/g) ?? []).length, 0, "Expected 0 <w:pBdr> tags");
   assert.ok((chemXml.match(/<w:noProof[\s/>]/g) ?? []).length > 20, "Expected <w:noProof/> tags");
+  assert.ok(chemXml.includes("<w:tcBorders>"), "Expected <w:tcBorders> for subject code boxes");
   assert.equal(chemXml.includes("রাফ কাজের জন্য"), false, 'No "রাফ কাজের জন্য" allowed');
   assert.equal(chemXml.includes("অ. পৃ. দ্র."), false, 'No "অ. পৃ. দ্র." allowed');
+  assert.equal(chemXml.includes("পর পৃষ্ঠা দ্রষ্টব্য"), false, 'No "পর পৃষ্ঠা দ্রষ্টব্য" allowed by default');
   assert.equal(chemXml.includes("ব্যুরেট"), false, '"ব্যুরেট" must be normalized to "বুরেট"');
+  // Verify 4.2×10⁻³ M, mol⁴L⁻⁴, kJ mol⁻¹ converted to native Word <w:vertAlign w:val="superscript"/>
+  assert.equal(chemXml.includes("10⁻³"), false, "10⁻³ must use native Word superscript");
+  assert.equal(chemXml.includes("mol⁴"), false, "mol⁴ must use native Word superscript");
+  assert.ok(chemXml.includes('w:val="superscript"'), "Expected native Word superscript");
 
   // 5c. Organic double-bond / triple-bond / reagent checks
   const repairedPropene = repairOrganicSmiles("CCC", "CH3-CH=CH2", "প্রোপিন");

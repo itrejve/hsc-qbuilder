@@ -1,6 +1,7 @@
 import { formatChemAndSubscripts } from "@/lib/content/normalize";
 import type {
   BiologySchematicDiagram,
+  BohrAtomDiagram,
   CoordinateGraphDiagram,
   ElectrolysisCellDiagram,
   FlowchartDiagram,
@@ -183,14 +184,14 @@ function renderGasContainerSvg(d: GasContainerDiagram): {
     ].filter(Boolean);
 
     return `
-      <circle cx="${cx}" cy="${cy}" r="58" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.2"/>
-      <text x="${cx}" y="${cy - 34}" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A">${escXml(lbl)}</text>
-      ${gas ? `<text x="${cx}" y="${cy - 14}" text-anchor="middle" font-size="13" font-weight="700" fill="#065F46">${escXml(gas)}</text>` : ""}
+      <circle cx="${cx}" cy="${cy}" r="58" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+      <text x="${cx}" y="${cy - 34}" text-anchor="middle" font-size="13" font-weight="700" fill="#000000">${escXml(lbl)}</text>
+      ${gas ? `<text x="${cx}" y="${cy - 14}" text-anchor="middle" font-size="13" font-weight="700" fill="#000000">${escXml(gas)}</text>` : ""}
       ${lines
         .slice(0, 3)
         .map(
           (ln, i) =>
-            `<text x="${cx}" y="${cy + 6 + i * 16}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1E293B">${escXml(ln)}</text>`
+            `<text x="${cx}" y="${cy + 6 + i * 16}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#000000">${escXml(ln)}</text>`
         )
         .join("")}
     `;
@@ -240,32 +241,32 @@ function renderTitrationSetupSvg(d: TitrationSetupDiagram): {
     <rect x="86" y="38" width="6" height="178" fill="#334155"/>
     <!-- Clamp arm -->
     <rect x="92" y="76" width="62" height="5" fill="#475569"/>
-    <!-- Burette body -->
-    <rect x="154" y="42" width="16" height="86" fill="#F8FAFC" stroke="#0F172A" stroke-width="2"/>
-    <rect x="156" y="64" width="12" height="62" fill="#E0F2FE"/>
+    <!-- Burette body (pure monochrome board line-art) -->
+    <rect x="154" y="42" width="16" height="86" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+    <rect x="156" y="64" width="12" height="62" fill="#F2F2F2"/>
     <!-- Graduations -->
-    <line x1="154" y1="54" x2="162" y2="54" stroke="#0F172A" stroke-width="1"/>
-    <line x1="154" y1="68" x2="164" y2="68" stroke="#0F172A" stroke-width="1"/>
-    <line x1="154" y1="82" x2="162" y2="82" stroke="#0F172A" stroke-width="1"/>
-    <line x1="154" y1="96" x2="164" y2="96" stroke="#0F172A" stroke-width="1"/>
-    <line x1="154" y1="110" x2="162" y2="110" stroke="#0F172A" stroke-width="1"/>
+    <line x1="154" y1="54" x2="162" y2="54" stroke="#000000" stroke-width="1"/>
+    <line x1="154" y1="68" x2="164" y2="68" stroke="#000000" stroke-width="1"/>
+    <line x1="154" y1="82" x2="162" y2="82" stroke="#000000" stroke-width="1"/>
+    <line x1="154" y1="96" x2="164" y2="96" stroke="#000000" stroke-width="1"/>
+    <line x1="154" y1="110" x2="162" y2="110" stroke="#000000" stroke-width="1"/>
     <!-- Burette stopcock & tip -->
-    <line x1="146" y1="133" x2="178" y2="133" stroke="#0F172A" stroke-width="3"/>
-    <polygon points="158,128 166,128 163,147 161,147" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.6"/>
+    <line x1="146" y1="133" x2="178" y2="133" stroke="#000000" stroke-width="3"/>
+    <polygon points="158,128 166,128 163,147 161,147" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
     <!-- Drop -->
-    <circle cx="162" cy="154" r="2.6" fill="#0284C7"/>
+    <circle cx="162" cy="154" r="2.6" fill="#000000"/>
     <!-- Conical flask -->
-    <path d="M152 160 L172 160 L172 174 L196 212 Q198 215 193 215 L131 215 Q126 215 128 212 L152 174 Z" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
-    <path d="M140 194 L184 194 L194 213 L130 213 Z" fill="#FEF3C7"/>
+    <path d="M152 160 L172 160 L172 174 L196 212 Q198 215 193 215 L131 215 Q126 215 128 212 L152 174 Z" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+    <path d="M140 194 L184 194 L194 213 L130 213 Z" fill="#EFEFEF"/>
     <!-- Labels (right side) -->
-    <line x1="172" y1="78" x2="218" y2="78" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3,2"/>
-    <text x="224" y="74" font-size="12.5" font-weight="700" fill="#0F172A">বুরেট: ${escXml(buretteSol)}</text>
-    ${buretteInfo ? `<text x="224" y="92" font-size="11.5" font-weight="600" fill="#334155">${escXml(buretteInfo)}</text>` : ""}
-    <text x="224" y="136" font-size="11" font-weight="600" fill="#475569">← স্টপকক</text>
-    <line x1="190" y1="198" x2="218" y2="198" stroke="#64748B" stroke-width="1.2" stroke-dasharray="3,2"/>
-    <text x="224" y="194" font-size="12.5" font-weight="700" fill="#0F172A">কনিক্যাল ফ্লাস্ক: ${escXml(flaskSol)}</text>
-    ${flaskInfo ? `<text x="224" y="211" font-size="11.5" font-weight="600" fill="#334155">${escXml(flaskInfo)}</text>` : ""}
-    ${indicator ? `<text x="224" y="228" font-size="11" font-weight="600" fill="#065F46">নির্দেশক: ${escXml(indicator)}</text>` : ""}
+    <line x1="172" y1="78" x2="218" y2="78" stroke="#000000" stroke-width="1.2" stroke-dasharray="3,2"/>
+    <text x="224" y="74" font-size="12.5" font-weight="700" fill="#000000">বুরেট: ${escXml(buretteSol)}</text>
+    ${buretteInfo ? `<text x="224" y="92" font-size="11.5" font-weight="600" fill="#000000">${escXml(buretteInfo)}</text>` : ""}
+    <text x="224" y="136" font-size="11" font-weight="600" fill="#000000">← স্টপকক</text>
+    <line x1="190" y1="198" x2="218" y2="198" stroke="#000000" stroke-width="1.2" stroke-dasharray="3,2"/>
+    <text x="224" y="194" font-size="12.5" font-weight="700" fill="#000000">কনিক্যাল ফ্লাস্ক: ${escXml(flaskSol)}</text>
+    ${flaskInfo ? `<text x="224" y="211" font-size="11.5" font-weight="600" fill="#000000">${escXml(flaskInfo)}</text>` : ""}
+    ${indicator ? `<text x="224" y="228" font-size="11" font-weight="600" fill="#000000">নির্দেশক: ${escXml(indicator)}</text>` : ""}
   </svg>`;
 
   return { svg, width, height };
@@ -297,18 +298,18 @@ function renderElectrolysisCellSvg(d: ElectrolysisCellDiagram): {
     <text x="206" y="42" text-anchor="end" font-size="12" font-weight="700" fill="#0F172A">+</text>
     <text x="254" y="42" text-anchor="start" font-size="13" font-weight="700" fill="#0F172A">−</text>
     <text x="230" y="75" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(battery)}</text>
-    <!-- Beaker -->
-    <path d="M126 98 L126 196 Q126 202 132 202 L328 202 Q334 202 334 196 L334 98" fill="none" stroke="#0F172A" stroke-width="2.4"/>
+    <!-- Beaker (pure monochrome) -->
+    <path d="M126 98 L126 196 Q126 202 132 202 L328 202 Q334 202 334 196 L334 98" fill="none" stroke="#000000" stroke-width="2.4"/>
     <!-- Electrolyte fill -->
-    <rect x="129" y="130" width="202" height="70" fill="#E0F2FE"/>
-    <line x1="129" y1="130" x2="331" y2="130" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="4,3"/>
+    <rect x="129" y="130" width="202" height="70" fill="#F2F2F2"/>
+    <line x1="129" y1="130" x2="331" y2="130" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
     <!-- Electrodes -->
-    <rect x="167" y="92" width="16" height="82" fill="#CBD5E1" stroke="#0F172A" stroke-width="2"/>
-    <rect x="277" y="92" width="16" height="82" fill="#94A3B8" stroke="#0F172A" stroke-width="2"/>
+    <rect x="167" y="92" width="16" height="82" fill="#D9D9D9" stroke="#000000" stroke-width="2"/>
+    <rect x="277" y="92" width="16" height="82" fill="#BFBFBF" stroke="#000000" stroke-width="2"/>
     <!-- Labels -->
-    <text x="116" y="114" text-anchor="end" font-size="12" font-weight="700" fill="#0F172A">${escXml(anode)}</text>
-    <text x="344" y="114" text-anchor="start" font-size="12" font-weight="700" fill="#0F172A">${escXml(cathode)}</text>
-    <text x="230" y="192" text-anchor="middle" font-size="12" font-weight="700" fill="#065F46">${escXml(electrolyte)}</text>
+    <text x="116" y="114" text-anchor="end" font-size="12" font-weight="700" fill="#000000">${escXml(anode)}</text>
+    <text x="344" y="114" text-anchor="start" font-size="12" font-weight="700" fill="#000000">${escXml(cathode)}</text>
+    <text x="230" y="192" text-anchor="middle" font-size="12" font-weight="700" fill="#000000">${escXml(electrolyte)}</text>
   </svg>`;
 
   return { svg, width, height };
@@ -337,22 +338,22 @@ function renderGalvanicCellSvg(d: GalvanicCellDiagram): {
     <polyline points="372,108 372,52 258,52" fill="none" stroke="#0F172A" stroke-width="2"/>
     <circle cx="240" cy="52" r="18" fill="#FFFFFF" stroke="#0F172A" stroke-width="2.2"/>
     <text x="240" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A">${escXml(voltmeter)}</text>
-    <!-- Left Beaker (Anode) -->
-    <path d="M64 114 L64 202 Q64 208 70 208 L194 208 Q200 208 200 202 L200 114" fill="none" stroke="#0F172A" stroke-width="2.2"/>
-    <rect x="67" y="142" width="130" height="64" fill="#F1F5F9"/>
-    <rect x="100" y="106" width="16" height="74" fill="#94A3B8" stroke="#0F172A" stroke-width="2"/>
-    <text x="108" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">${escXml(anodeMetal)} (−)</text>
-    <text x="132" y="198" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(anodeSol)}</text>
-    <!-- Right Beaker (Cathode) -->
-    <path d="M280 114 L280 202 Q280 208 286 208 L410 208 Q416 208 416 202 L416 114" fill="none" stroke="#0F172A" stroke-width="2.2"/>
-    <rect x="283" y="142" width="130" height="64" fill="#E0F2FE"/>
-    <rect x="364" y="106" width="16" height="74" fill="#D97706" stroke="#0F172A" stroke-width="2"/>
-    <text x="372" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">${escXml(cathodeMetal)} (+)</text>
-    <text x="348" y="198" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(cathodeSol)}</text>
+    <!-- Left Beaker (Anode, pure monochrome) -->
+    <path d="M64 114 L64 202 Q64 208 70 208 L194 208 Q200 208 200 202 L200 114" fill="none" stroke="#000000" stroke-width="2.2"/>
+    <rect x="67" y="142" width="130" height="64" fill="#F2F2F2"/>
+    <rect x="100" y="106" width="16" height="74" fill="#CCCCCC" stroke="#000000" stroke-width="2"/>
+    <text x="108" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="#000000">${escXml(anodeMetal)} (−)</text>
+    <text x="132" y="198" text-anchor="middle" font-size="11.5" font-weight="700" fill="#000000">${escXml(anodeSol)}</text>
+    <!-- Right Beaker (Cathode, pure monochrome) -->
+    <path d="M280 114 L280 202 Q280 208 286 208 L410 208 Q416 208 416 202 L416 114" fill="none" stroke="#000000" stroke-width="2.2"/>
+    <rect x="283" y="142" width="130" height="64" fill="#EFEFEF"/>
+    <rect x="364" y="106" width="16" height="74" fill="#A6A6A6" stroke="#000000" stroke-width="2"/>
+    <text x="372" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="#000000">${escXml(cathodeMetal)} (+)</text>
+    <text x="348" y="198" text-anchor="middle" font-size="11.5" font-weight="700" fill="#000000">${escXml(cathodeSol)}</text>
     <!-- U-shaped Salt Bridge -->
-    <path d="M172 162 L172 104 Q172 90 186 90 L294 90 Q308 90 308 104 L308 162" fill="none" stroke="#0F172A" stroke-width="14" stroke-linecap="round"/>
-    <path d="M172 162 L172 104 Q172 90 186 90 L294 90 Q308 90 308 104 L308 162" fill="none" stroke="#FEF9C3" stroke-width="10" stroke-linecap="round"/>
-    <text x="240" y="114" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">${escXml(saltBridge)}</text>
+    <path d="M172 162 L172 104 Q172 90 186 90 L294 90 Q308 90 308 104 L308 162" fill="none" stroke="#000000" stroke-width="14" stroke-linecap="round"/>
+    <path d="M172 162 L172 104 Q172 90 186 90 L294 90 Q308 90 308 104 L308 162" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
+    <text x="240" y="114" text-anchor="middle" font-size="11" font-weight="700" fill="#000000">${escXml(saltBridge)}</text>
   </svg>`;
 
   return { svg, width, height };
@@ -529,13 +530,51 @@ function renderCoordinateGraphSvg(d: CoordinateGraphDiagram): {
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
     <rect width="${width}" height="${height}" fill="#FFFFFF"/>
-    <text x="${width / 2}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
-    <line x1="76" y1="176" x2="390" y2="176" stroke="#0F172A" stroke-width="2"/>
-    <line x1="76" y1="176" x2="76" y2="42" stroke="#0F172A" stroke-width="2"/>
-    <text x="394" y="180" font-size="12" font-weight="700" fill="#0F172A">${escXml(xLabel)}</text>
-    <text x="68" y="38" text-anchor="end" font-size="12" font-weight="700" fill="#0F172A">${escXml(yLabel)}</text>
+    <text x="${width / 2}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#000000">${escXml(title)}</text>
+    <!-- Axes with arrowheads & tick marks -->
+    <line x1="76" y1="176" x2="394" y2="176" stroke="#000000" stroke-width="2"/>
+    <polygon points="390,172 398,176 390,180" fill="#000000"/>
+    <line x1="76" y1="176" x2="76" y2="38" stroke="#000000" stroke-width="2"/>
+    <polygon points="72,42 76,34 80,42" fill="#000000"/>
+    <line x1="150" y1="172" x2="150" y2="180" stroke="#000000" stroke-width="1.4"/>
+    <line x1="230" y1="172" x2="230" y2="180" stroke="#000000" stroke-width="1.4"/>
+    <line x1="310" y1="172" x2="310" y2="180" stroke="#000000" stroke-width="1.4"/>
+    <line x1="72" y1="136" x2="80" y2="136" stroke="#000000" stroke-width="1.4"/>
+    <line x1="72" y1="96" x2="80" y2="96" stroke="#000000" stroke-width="1.4"/>
+    <text x="392" y="196" text-anchor="end" font-size="12" font-weight="700" fill="#000000">${escXml(xLabel)}</text>
+    <text x="26" y="112" text-anchor="middle" font-size="12" font-weight="700" fill="#000000" transform="rotate(-90 26 112)">${escXml(yLabel)}</text>
     ${curve}
-    ${notes ? `<text x="${width / 2}" y="204" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">${escXml(notes)}</text>` : ""}
+    ${notes ? `<text x="${width / 2}" y="210" text-anchor="middle" font-size="11" font-weight="600" fill="#000000">${escXml(notes)}</text>` : ""}
+  </svg>`;
+  return { svg, width, height };
+}
+
+function renderBohrAtomSvg(d: BohrAtomDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 360;
+  const height = 210;
+  const cx = 180;
+  const cy = 114;
+  const title = cleanLabel(d.title || "বোর পরমাণু মডেল");
+  const shells = Math.min(4, Math.max(2, d.shells ?? 3));
+  const rings = Array.from({ length: shells }, (_, i) => {
+    const r = 30 + i * 24;
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#000000" stroke-width="1.6"/>`;
+  }).join("");
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${cx}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#000000">${escXml(title)}</text>
+    ${rings}
+    <circle cx="${cx}" cy="${cy}" r="11" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+    <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#000000">${escXml(cleanLabel(d.nucleus_label || "+"))}</text>
+    <circle cx="${cx + 54}" cy="${cy}" r="4.5" fill="#000000"/>
+    <circle cx="${cx + 78}" cy="${cy - 18}" r="4.5" fill="#000000"/>
+    <line x1="${cx + 76}" y1="${cy - 16}" x2="${cx + 57}" y2="${cy - 3}" stroke="#000000" stroke-width="1.8" stroke-dasharray="3,2"/>
+    ${d.transition_label ? `<text x="${cx + 92}" y="${cy - 22}" font-size="11" font-weight="700" fill="#000000">${escXml(cleanLabel(d.transition_label))}</text>` : ""}
   </svg>`;
   return { svg, width, height };
 }
@@ -667,6 +706,8 @@ export function renderApparatusSvgString(
       return renderVennDiagramSvg(diagram);
     case "biology_schematic":
       return renderBiologySchematicSvg(diagram);
+    case "bohr_atom":
+      return renderBohrAtomSvg(diagram);
     default:
       return null;
   }
