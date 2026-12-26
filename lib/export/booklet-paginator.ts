@@ -72,6 +72,8 @@ export interface BookletBuildOptions {
   density?: BookletDensity;
   allowSubpartSplit?: boolean;
   allowTables?: boolean;
+  /** Default for 8-CQ `a4_fold` is 2 (Option 3: 2 Word A4 Landscape pages = 4 panels: 4|1, 2|3). */
+  cqPerPage?: 1 | 2;
 }
 
 export function buildBoardHeaderInstruction(
@@ -779,9 +781,65 @@ export function padPagesToMultipleOfFour(pages: BookletPage[]): BookletPage[] {
 }
 
 /**
- * Universal fixed-count 1-CQ-per-page saddle-stitch packer for `a4_fold`:
- * - 8 CQs -> exact 8 pages (2 A4 sheets: 8|1, 2|7, 6|3, 4|5), 0 blank pages
+ * Option 3 (Default for 8-CQ `a4_fold`):
+ * Packs 8 CQs into EXACTLY 4 A5 booklet panels (2 Word A4 Landscape pages = 1 A4 sheet folded):
+ * - Panel 1 (Page 1): Header + CQ 1 + CQ 2   [Word Page 1 Right]
+ * - Panel 2 (Page 2): CQ 3 + CQ 4            [Word Page 2 Left]
+ * - Panel 3 (Page 3): CQ 5 + CQ 6            [Word Page 2 Right]
+ * - Panel 4 (Page 4): CQ 7 + CQ 8            [Word Page 1 Left]
+ * Zero blank pages, zero "রাফ কাজের জন্য", zero Word Page 3.
+ */
+export function packEightCqOption3FourPanels(
+  blocks: BookletBlock[],
+  measurePt?: (blk: BookletBlock) => number,
+  usablePt: number = 537
+): BookletPage[] | null {
+  const questionBlocks = blocks.filter((b) => b.kind === "question");
+  if (
+    questionBlocks.length !== 8 ||
+    !questionBlocks.every((b) => b.question.question_type === "CQ")
+  ) {
+    return null;
+  }
+
+  // Group any prefix blocks (header, section_banner) with the CQ immediately following them
+  const groupedCqs: BookletBlock[][] = [];
+  let pendingPrefix: BookletBlock[] = [];
+  for (const blk of blocks) {
+    if (blk.kind === "question") {
+      groupedCqs.push([...pendingPrefix, blk]);
+      pendingPrefix = [];
+    } else {
+      pendingPrefix.push(blk);
+    }
+  }
+  if (pendingPrefix.length > 0 && groupedCqs.length > 0) {
+    groupedCqs[groupedCqs.length - 1].push(...pendingPrefix);
+  }
+
+  if (groupedCqs.length !== 8) return null;
+
+  const panels: BookletPage[] = [];
+  for (let p = 0; p < 4; p++) {
+    const panelBlocks = [...groupedCqs[p * 2], ...groupedCqs[p * 2 + 1]];
+    const estH = measurePt
+      ? panelBlocks.reduce((acc, b) => acc + measurePt(b), 0)
+      : usablePt * (p === 0 ? 0.92 : 0.84);
+    panels.push({
+      pageNumber: p + 1,
+      blocks: panelBlocks,
+      isBlankFiller: false,
+      fillPercent: Math.min(100, Math.round((estH / usablePt) * 100)),
+    });
+  }
+
+  return panels;
+}
+
+/**
+ * Universal fixed-count 1-CQ-per-page saddle-stitch packer for `a4_fold` (4-CQ or opt-in 8-CQ):
  * - 4 CQs -> exact 4 pages (1 A4 sheet: 4|1, 2|3), 0 blank pages
+ * - 8 CQs (when cqPerPage === 1) -> exact 8 pages (2 A4 sheets: 8|1, 2|7, 6|3, 4|5), 0 blank pages
  */
 export function packEightCqOnePerPage(
   blocks: BookletBlock[]
@@ -820,8 +878,8 @@ export function packEightCqOnePerPage(
 
 /**
  * Builds paginated booklet pages using the exact Word `pt/twip` height estimator.
- * For 8-CQ student sets on `a4_fold`, uses exact 1-CQ-per-page 8-page saddle-stitch packing
- * (2 A4 sheets = 8 A5 pages: 8|1, 2|7, 6|3, 4|5) with 0 blank pages.
+ * For 8-CQ student sets on `a4_fold`, defaults to Option 3 (4 A5 panels = 2 Word A4 Landscape pages:
+ * 4|1 and 2|3, 2 CQs per half-page, 0 blank pages).
  */
 export function buildBookletPagesEstimated(
   questionSet: ViewerQuestionSetMeta,
@@ -844,18 +902,6 @@ export function buildBookletPagesEstimated(
     subjectCode: options?.subjectCode,
   });
 
-  // Exact 8-CQ 1-per-page packing on a4_fold (student copy) -> 8 pages, 0 blank pages
-  if (presetId === "a4_fold" && !options?.includeAnswers) {
-    const eightPagePack = packEightCqOnePerPage(blocks);
-    if (eightPagePack) {
-      return {
-        blocks,
-        contentPages: eightPagePack,
-        paddedPages: eightPagePack,
-      };
-    }
-  }
-
   const usablePt = getUsableDocxPanelHeightPt(preset);
   const measurePt = (blk: BookletBlock) =>
     estimateDocxBlockHeightPt(blk, preset, {
@@ -863,6 +909,28 @@ export function buildBookletPagesEstimated(
       density,
       allowTables,
     });
+
+  // Option 3 (Default): 8-CQ student copy on a4_fold -> exact 4 panels (2 Word A4 Landscape pages: 4|1, 2|3)
+  if (presetId === "a4_fold" && !options?.includeAnswers) {
+    if (options?.cqPerPage !== 1) {
+      const option3 = packEightCqOption3FourPanels(blocks, measurePt, usablePt);
+      if (option3) {
+        return {
+          blocks,
+          contentPages: option3,
+          paddedPages: option3,
+        };
+      }
+    }
+    const onePerPage = packEightCqOnePerPage(blocks);
+    if (onePerPage) {
+      return {
+        blocks,
+        contentPages: onePerPage,
+        paddedPages: onePerPage,
+      };
+    }
+  }
 
   const heights = new Map<string, number>();
   for (const blk of blocks) {

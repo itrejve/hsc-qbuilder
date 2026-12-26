@@ -74,7 +74,7 @@ function assertCleanBijoyBookletXml(xml: string, label: string) {
   assert.equal((xml.match(/<w:u[\s/>]/g) ?? []).length, 0, `[${label}] Expected 0 <w:u> underline tags`);
   assert.equal((xml.match(/<w:pBdr[\s/>]/g) ?? []).length, 0, `[${label}] Expected 0 <w:pBdr> tags`);
   assert.ok((xml.match(/<w:noProof[\s/>]/g) ?? []).length > 20, `[${label}] Expected <w:noProof/> runs`);
-  assert.equal((xml.match(/<w:pgSz[^>]+>/g) ?? []).length, 4, `[${label}] Expected 4 landscape spreads (8 pages / 2 A4 sheets)`);
+  assert.equal((xml.match(/<w:pgSz[^>]+>/g) ?? []).length, 2, `[${label}] Expected 2 Word A4 Landscape spreads (Option 3: 4|1, 2|3)`);
 }
 
 async function runAllSubjectsVerification() {
@@ -102,7 +102,7 @@ async function runAllSubjectsVerification() {
       "সাহিত্যের সমান্তরাল উদ্দীপক।"
     );
     const est = buildBookletPagesEstimated(meta, cqs, "a4_fold");
-    assert.equal(est.paddedPages.length, 8);
+    assert.equal(est.paddedPages.length, 4);
     assert.equal(est.paddedPages.filter((p) => p.isBlankFiller).length, 0);
 
     const doc = await buildBookletDocx(meta, cqs, {

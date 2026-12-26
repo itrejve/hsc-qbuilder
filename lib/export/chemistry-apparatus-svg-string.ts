@@ -153,7 +153,7 @@ export function sanitizeOrganicCaption(
   return rawCaption;
 }
 
-const SVG_FONT = '"Hind Siliguri", "Nirmala UI", "Times New Roman", sans-serif';
+const SVG_FONT = "'Hind Siliguri', 'Nirmala UI', 'Times New Roman', sans-serif";
 
 function renderGasContainerSvg(d: GasContainerDiagram): {
   svg: string;

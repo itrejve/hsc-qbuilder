@@ -8,6 +8,10 @@ import {
   repairOrganicSmiles,
   sanitizeOrganicCaption,
 } from "@/lib/export/chemistry-apparatus-svg-string";
+import {
+  expandMultiIsomerProducts,
+  getMaskedMoleculeBoxLabel,
+} from "@/lib/export/text-to-diagram-parser";
 import type {
   OrganicReactionDiagram,
   QuestionDiagram,
@@ -88,7 +92,11 @@ export async function svgStringToPng(
     } finally {
       URL.revokeObjectURL(url);
     }
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[diagram-to-png] SVG rasterization failed:",
+      err instanceof Error ? err.message : "unknown error"
+    );
     return null;
   }
 }
@@ -211,8 +219,12 @@ export async function renderOrganicReactionStepToPng(
   maxWidth = 440,
   context?: { stimulusText?: string | null; subQuestionsText?: string | null }
 ): Promise<PngImageData | null> {
+  const expandedProducts = expandMultiIsomerProducts(step.products);
+
   if (typeof window === "undefined" || typeof document === "undefined") {
-    return null;
+    const estW = Math.min(maxWidth, 340);
+    const estH = 104;
+    return getNodeFallbackPng(estW, estH);
   }
 
   try {
@@ -230,8 +242,8 @@ export async function renderOrganicReactionStepToPng(
       step.reactants.length * molW +
       Math.max(0, step.reactants.length - 1) * plusW +
       arrowW +
-      step.products.length * molW +
-      Math.max(0, step.products.length - 1) * plusW;
+      expandedProducts.length * molW +
+      Math.max(0, expandedProducts.length - 1) * plusW;
     const totalRawH = topLabelH + molH + bottomLabelH + 14;
 
     const canvas = document.createElement("canvas");
@@ -266,6 +278,31 @@ export async function renderOrganicReactionStepToPng(
       mol: OrganicReactionDiagram["steps"][number]["reactants"][number],
       isProduct: boolean
     ) => {
+      // Anti-Leak: if sub-questions ask for the structural formula of this unknown product,
+      // draw a clean masked placeholder box `[ যৌগ X ]` instead of leaking its 2D structure!
+      const maskedLabel = isProduct
+        ? getMaskedMoleculeBoxLabel(mol, context)
+        : null;
+      if (maskedLabel) {
+        const boxX = cursorX + 10;
+        const boxY = molTopY + 14;
+        const boxW = molW - 20;
+        const boxH = molH - 28;
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+        ctx.strokeStyle = "#0F172A";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(boxX, boxY, boxW, boxH);
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#0F172A";
+        ctx.font = `700 12px ${fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.fillText(`[ ${maskedLabel} ]`, cursorX + molW / 2, midY + 4, boxW - 6);
+        cursorX += molW;
+        return;
+      }
+
       let drawn = false;
       const repairedSmiles = repairOrganicSmiles(
         mol.smiles,
@@ -377,7 +414,7 @@ export async function renderOrganicReactionStepToPng(
 
     cursorX += arrowW;
 
-    for (let i = 0; i < step.products.length; i++) {
+    for (let i = 0; i < expandedProducts.length; i++) {
       if (i > 0) {
         ctx.fillStyle = "#0F172A";
         ctx.font = `700 18px Arial, sans-serif`;
@@ -385,7 +422,7 @@ export async function renderOrganicReactionStepToPng(
         ctx.fillText("+", cursorX + plusW / 2, midY + 6);
         cursorX += plusW;
       }
-      await drawMolecule(step.products[i], true);
+      await drawMolecule(expandedProducts[i], true);
     }
 
     const pngBlob = await new Promise<Blob | null>((resolve) =>

@@ -63,6 +63,11 @@ import {
   renderOrganicReactionStepToPng,
   smilesToPng,
 } from "./diagram-to-png";
+import {
+  inferDiagramFromText,
+  normalizeMeasurementPunctuation,
+  sanitizeDiagramForAntiLeak,
+} from "./text-to-diagram-parser";
 import { splitForBijoyRuns } from "./unicode-to-bijoy";
 
 export type DocxFontMode = "unicode" | "bijoy";
@@ -671,22 +676,33 @@ async function buildDocxDiagramNodes(
   rawDiagram: unknown,
   domSvgId: string,
   fontMode: DocxFontMode,
-  columns: ExportColumnLayout
+  columns: ExportColumnLayout,
+  context?: {
+    stimulusText?: string | null;
+    subQuestionsText?: string | null;
+    compactBooklet?: boolean;
+  }
 ): Promise<Array<Paragraph | Table>> {
-  const diagram = parseDiagramSafe(rawDiagram);
-  if (!diagram) return [];
+  const parsed = parseDiagramSafe(rawDiagram);
+  if (!parsed) return [];
+  const diagram = sanitizeDiagramForAntiLeak(
+    parsed,
+    context?.stimulusText,
+    context?.subQuestionsText
+  );
 
   const nodes: Array<Paragraph | Table> = [];
-  const maxImgWidth = columns === 2 ? 250 : 440;
+  const compact = Boolean(context?.compactBooklet);
+  const maxImgWidth = compact ? 230 : columns === 2 ? 250 : 440;
 
   if (diagram.title) {
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 80, after: 40 },
+        spacing: { before: compact ? 30 : 80, after: compact ? 20 : 40 },
         children: makeTextRuns(diagram.title, fontMode, {
           bold: true,
-          size: 20,
+          size: compact ? 17 : 20,
           color: "334155",
         }),
       })
@@ -730,122 +746,173 @@ async function buildDocxDiagramNodes(
     return nodes;
   }
 
-  // 2. Organic Reaction: render each full step as ONE 2x composite PNG (no raw Unicode Bengali between images!)
+  // 2. Organic Reaction: render each full step as ONE 2x composite PNG.
+  // In compact booklet mode, place 2 reactions side-by-side in a borderless 2-col table to save vertical height!
   if (diagram.type === "organic_reaction") {
     const bnDigits = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+    const stepPngs: Array<{
+      png: NonNullable<Awaited<ReturnType<typeof renderOrganicReactionStepToPng>>>;
+      note?: string;
+    }> = [];
+
     for (let sIdx = 0; sIdx < diagram.steps.length; sIdx++) {
       const step = diagram.steps[sIdx];
       const stepLabel =
         diagram.steps.length > 1
           ? `বিক্রিয়া ${String(sIdx + 1).replace(/[0-9]/g, (d) => bnDigits[Number(d)] ?? d)}:`
           : undefined;
+      const perStepMaxW =
+        compact && diagram.steps.length === 2 ? 175 : maxImgWidth;
 
       const compositePng = await renderOrganicReactionStepToPng(
         step,
         stepLabel,
-        maxImgWidth
+        perStepMaxW,
+        context
       );
 
       if (compositePng) {
+        const maxH = compact ? 74 : 150;
+        const hRatio = compositePng.height > maxH ? maxH / compositePng.height : 1;
+        stepPngs.push({
+          png: {
+            data: compositePng.data,
+            width: Math.max(60, Math.round(compositePng.width * hRatio)),
+            height: Math.max(36, Math.round(compositePng.height * hRatio)),
+          },
+          note: step.note,
+        });
+      }
+    }
+
+    if (compact && stepPngs.length === 2) {
+      const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+      nodes.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: {
+            top: noBorder,
+            bottom: noBorder,
+            left: noBorder,
+            right: noBorder,
+            insideHorizontal: noBorder,
+            insideVertical: noBorder,
+          },
+          rows: [
+            new TableRow({
+              children: stepPngs.map(
+                (entry) =>
+                  new TableCell({
+                    width: { size: 50, type: WidthType.PERCENTAGE },
+                    margins: { top: 10, bottom: 10, left: 20, right: 20 },
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.CENTER,
+                        spacing: { before: 10, after: 15 },
+                        children: [
+                          new ImageRun({
+                            type: "png",
+                            data: entry.png.data,
+                            transformation: {
+                              width: entry.png.width,
+                              height: entry.png.height,
+                            },
+                          }),
+                        ],
+                      }),
+                    ],
+                  })
+              ),
+            }),
+          ],
+        })
+      );
+      return nodes;
+    }
+
+    if (stepPngs.length > 0) {
+      for (const entry of stepPngs) {
         nodes.push(
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            spacing: { before: 60, after: 60 },
+            spacing: { before: compact ? 20 : 60, after: compact ? 20 : 60 },
             children: [
               new ImageRun({
                 type: "png",
-                data: compositePng.data,
+                data: entry.png.data,
                 transformation: {
-                  width: compositePng.width,
-                  height: compositePng.height,
+                  width: entry.png.width,
+                  height: entry.png.height,
                 },
               }),
             ],
           })
         );
-      } else {
-        // Safe fallback (e.g. non-browser environment): convert ALL Bengali through makeTextRuns
-        const stepRuns: Array<TextRun | ImageRun> = [];
-        for (let i = 0; i < step.reactants.length; i++) {
-          const mol = step.reactants[i];
-          if (i > 0) {
-            stepRuns.push(...makeEnglishFormulaRuns("  +  ", { bold: true, size: 22 }));
-          }
-          const png = await smilesToPng(mol.smiles, 120, 85);
-          if (png) {
-            stepRuns.push(
-              new ImageRun({
-                type: "png",
-                data: png.data,
-                transformation: { width: 100, height: 70 },
-              })
-            );
-          } else {
-            stepRuns.push(
-              ...makeEnglishFormulaRuns(mol.formula || mol.smiles, { bold: true, size: 21 })
-            );
-          }
+        if (entry.note) {
+          nodes.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { after: 30 },
+              children: makeTextRuns(entry.note, fontMode, {
+                size: compact ? 16 : 19,
+                color: "475569",
+              }),
+            })
+          );
         }
+      }
+      return nodes;
+    }
 
-        const arrowSym = step.arrow_type === "reversible" ? " ⇌ " : " → ";
-        const condText = [step.arrow_top, step.arrow_bottom]
-          .filter(Boolean)
-          .join(", ");
-        if (condText) {
+    // Legacy fallback if PNG unavailable
+    for (let sIdx = 0; sIdx < diagram.steps.length; sIdx++) {
+      const step = diagram.steps[sIdx];
+      const stepRuns: Array<TextRun | ImageRun> = [];
+      for (let i = 0; i < step.reactants.length; i++) {
+        const mol = step.reactants[i];
+        if (i > 0) {
+          stepRuns.push(...makeEnglishFormulaRuns("  +  ", { bold: true, size: 22 }));
+        }
+        const png = await smilesToPng(mol.smiles, 120, 85);
+        if (png) {
           stepRuns.push(
-            ...makeTextRuns(`  —[${condText}]${arrowSym} `, fontMode, {
-              bold: true,
-              size: 20,
+            new ImageRun({
+              type: "png",
+              data: png.data,
+              transformation: { width: 100, height: 70 },
             })
           );
         } else {
           stepRuns.push(
-            ...makeEnglishFormulaRuns(`  ${arrowSym}  `, { bold: true, size: 20 })
+            ...makeEnglishFormulaRuns(mol.formula || mol.smiles, { bold: true, size: 21 })
           );
         }
-
-        for (let i = 0; i < step.products.length; i++) {
-          const mol = step.products[i];
-          if (i > 0) {
-            stepRuns.push(...makeEnglishFormulaRuns("  +  ", { bold: true, size: 22 }));
-          }
-          const png = await smilesToPng(mol.smiles, 120, 85);
-          if (png) {
-            stepRuns.push(
-              new ImageRun({
-                type: "png",
-                data: png.data,
-                transformation: { width: 100, height: 70 },
-              })
-            );
-          } else {
-            stepRuns.push(
-              ...makeEnglishFormulaRuns(mol.formula || mol.smiles, { bold: true, size: 21 })
-            );
-          }
+      }
+      const arrowSym = step.arrow_type === "reversible" ? " ⇌ " : " → ";
+      const condText = [step.arrow_top, step.arrow_bottom].filter(Boolean).join(", ");
+      stepRuns.push(
+        ...makeTextRuns(
+          condText ? `  —[${condText}]${arrowSym} ` : `  ${arrowSym}  `,
+          fontMode,
+          { bold: true, size: 20 }
+        )
+      );
+      for (let i = 0; i < step.products.length; i++) {
+        const mol = step.products[i];
+        if (i > 0) {
+          stepRuns.push(...makeEnglishFormulaRuns("  +  ", { bold: true, size: 22 }));
         }
-
-        nodes.push(
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 60, after: 40 },
-            children: stepRuns,
-          })
+        stepRuns.push(
+          ...makeEnglishFormulaRuns(mol.formula || mol.smiles, { bold: true, size: 21 })
         );
       }
-
-      if (step.note) {
-        nodes.push(
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { after: 60 },
-            children: makeTextRuns(step.note, fontMode, {
-              size: 19,
-              color: "475569",
-            }),
-          })
-        );
-      }
+      nodes.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 40, after: 40 },
+          children: stepRuns,
+        })
+      );
     }
     return nodes;
   }
@@ -1044,15 +1111,15 @@ async function buildDocxDiagramNodes(
     (await renderApparatusDiagramToPng(diagram, maxImgWidth)) ??
     (await domSvgIdToPng(domSvgId, maxImgWidth));
   if (png) {
-    // Dynamic overflow guard: cap height in booklet/2-col mode so one CQ never spills onto the next page
-    const maxImgHeight = columns === 2 ? 135 : 210;
+    // Dynamic overflow guard: compact cap in Option 3 booklet so 2 CQs + diagrams fit 1 half-page
+    const maxImgHeight = compact ? 86 : columns === 2 ? 135 : 210;
     const hRatio = png.height > maxImgHeight ? maxImgHeight / png.height : 1;
     const finalW = Math.max(60, Math.round(png.width * hRatio));
     const finalH = Math.max(40, Math.round(png.height * hRatio));
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 40, after: 60 },
+        spacing: { before: compact ? 20 : 40, after: compact ? 25 : 60 },
         children: [
           new ImageRun({
             type: "png",
@@ -1762,33 +1829,56 @@ async function buildBookletBlockDocxNodes(
 
   const rawDedupedStim =
     showStim && q.stimulus_text
-      ? stripDuplicateFencedCode(
-          sanitizeText(q.stimulus_text),
-          uniqueCodeBlocks.map((b) => b.code)
+      ? normalizeMeasurementPunctuation(
+          stripDuplicateFencedCode(
+            sanitizeText(q.stimulus_text),
+            uniqueCodeBlocks.map((b) => b.code)
+          )
         )
       : "";
   const rawDiag = showStim ? q.stimulus_meta?.diagram : undefined;
   const parsedDiag = showStim ? parseDiagramSafe(rawDiag) : null;
+  // Layer B: Deterministic DOCX-time parser recovers structured diagram from plain-text apparatus lines
+  const inferredFromText =
+    showStim && !parsedDiag ? inferDiagramFromText(rawDedupedStim) : null;
+  const resolvedDiag = parsedDiag ?? inferredFromText?.diagram ?? null;
   const effectiveAllowTables =
     typeof questionSet.allow_tables === "boolean"
       ? questionSet.allow_tables
       : !isHigherMathPaper(questionSet.paper_subject);
   const renderableDiag =
-    parsedDiag && (effectiveAllowTables || parsedDiag.type !== "data_table")
-      ? parsedDiag
+    resolvedDiag && (effectiveAllowTables || resolvedDiag.type !== "data_table")
+      ? resolvedDiag
       : null;
+  const baseStimulusAfterInfer = inferredFromText
+    ? inferredFromText.strippedStimulus
+    : rawDedupedStim;
   let dedupedStim = renderableDiag
-    ? rawDedupedStim
+    ? baseStimulusAfterInfer
         .replace(/\[চিত্র যুক্ত করুন[^\]]*\]/g, "")
         .replace(/\n{3,}/g, "\n\n")
         .trim()
-    : rawDedupedStim;
+    : baseStimulusAfterInfer;
   if (
     renderableDiag &&
     (renderableDiag.type === "data_table" || renderableDiag.type === "truth_table")
   ) {
     dedupedStim = stripMarkdownTables(dedupedStim);
   }
+  const allSubQuestionsText = (
+    Array.isArray(q.prompt_data?.sub_questions)
+      ? q.prompt_data.sub_questions
+      : Array.isArray(q.prompt_data?.parts)
+        ? q.prompt_data.parts
+        : []
+  )
+    .map((p) => p.text)
+    .join(" ");
+  const diagContext = {
+    stimulusText: dedupedStim,
+    subQuestionsText: allSubQuestionsText,
+    compactBooklet: preset.id === "a4_fold",
+  };
 
   if (q.question_type === "MCQ") {
     if (dedupedStim) {
@@ -1797,10 +1887,11 @@ async function buildBookletBlockDocxNodes(
     if (renderableDiag) {
       nodes.push(
         ...(await buildDocxDiagramNodes(
-          q.stimulus_meta?.diagram,
+          renderableDiag,
           `diagram-svg-q-${q.id}-stim`,
           fontMode,
-          diagramCols
+          diagramCols,
+          diagContext
         ))
       );
     }
@@ -1845,10 +1936,11 @@ async function buildBookletBlockDocxNodes(
     if (renderableDiag) {
       nodes.push(
         ...(await buildDocxDiagramNodes(
-          q.stimulus_meta?.diagram,
+          renderableDiag,
           `diagram-svg-q-${q.id}-stim`,
           fontMode,
-          diagramCols
+          diagramCols,
+          diagContext
         ))
       );
     }
