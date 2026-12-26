@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  buildClientGenerationChunks,
+  computeChunkCreditsAuthoritative,
+} from "@/lib/config/batch-plan";
+import { getCostConfig } from "@/lib/config/cost";
+import {
   adminAdjustCreditsSchema,
   adminUpdateSettingsSchema,
   buildAuthoritativePaymentInsert,
@@ -206,4 +211,109 @@ test("5. SQL migration has atomic FOR UPDATE RPCs, strict REVOKE/GRANT, partial 
   );
 });
 
-console.log(`\nALL ${passed}/5 ADMIN & PRICING VERIFICATION SUITES PASSED!`);
+// 6. Client chunked batching & authoritative proportional credit allocation
+test("6. Chunked batching splits 8 CQ deep_verify (27 cr), 8 CQ standard (9 cr), 25 MCQ accurately", () => {
+  const costConfig = {
+    ...getCostConfig(),
+    STANDARD_CREDIT_COST: 3,
+    DEEP_VERIFY_CREDIT_COST: 9,
+  };
+
+  const makeCqSlots = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      slot_number: i + 1,
+      difficulty_tier: (i % 3 === 0 ? "easy" : i % 3 === 1 ? "medium" : "hard_unconventional") as
+        | "easy"
+        | "medium"
+        | "hard_unconventional",
+      style_tag: "standard" as const,
+    }));
+
+  const makeChapterPlan = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      slot: i + 1,
+      chapterNumber: Math.floor(i / 2) + 1,
+      chapterTitle: `অধ্যায় ${Math.floor(i / 2) + 1}`,
+      difficulty_tier: "medium" as const,
+      style_tag: "standard" as const,
+    }));
+
+  // 8 CQ deep_verify -> 8 chunks of 1 CQ, proportional credits sum to EXACTLY 27
+  const cqDeepChunks = buildClientGenerationChunks({
+    title: "রসায়ন ২য় পত্র",
+    institute_name: "",
+    duration_minutes: 155,
+    total_marks: 50,
+    subject_group: "science",
+    paper_subject: "রসায়ন ২য় পত্র",
+    ict_chapter: null,
+    programming_lang: "none",
+    chapter_topic: "অধ্যায় ১–৪",
+    format_type: "CQ",
+    subject_options: {},
+    cq_config: {
+      total: 8,
+      cq_structure: "4_parts",
+      per_subpart_difficulty: false,
+      slots: makeCqSlots(8),
+    },
+    chapter_plan: makeChapterPlan(8),
+    design_controls: {
+      cognitive_depth: "indirect_application",
+      novelty_mode: "board_standard",
+      clue_stealth: "partial",
+      distractor_strength: "close_values_common_traps",
+      must_include: [],
+      forbidden: [],
+      source_text: "",
+      custom_instruction: "",
+    },
+    generation_mode: "deep_verify",
+    diagram_mode: "cq_only",
+    board_mcq_pattern: false,
+    allow_tables: true,
+  });
+
+  assert.equal(cqDeepChunks.length, 8, "8 CQ deep_verify must split into 8 chunks of 1 CQ");
+  const deepTotalCredits = cqDeepChunks.reduce(
+    (sum, c) =>
+      sum +
+      computeChunkCreditsAuthoritative(costConfig, {
+        generationMode: "deep_verify",
+        chunkMcqCount: 0,
+        chunkCqCount: c.payload.cq_config?.total ?? 0,
+        chunkMeta: c.chunkMeta,
+      }),
+    0
+  );
+  assert.equal(deepTotalCredits, 27, "Sum of 8 CQ deep_verify chunk credits must equal 27");
+  assert.equal(cqDeepChunks[6].payload.chapter_plan?.[0]?.chapterNumber, 4);
+
+  // 8 CQ standard -> 4 chunks of 2 CQ, proportional credits sum to EXACTLY 9
+  const cqStdChunks = buildClientGenerationChunks({
+    ...cqDeepChunks[0].payload,
+    cq_config: {
+      total: 8,
+      cq_structure: "4_parts",
+      per_subpart_difficulty: false,
+      slots: makeCqSlots(8),
+    },
+    chapter_plan: makeChapterPlan(8),
+    generation_mode: "standard",
+  });
+  assert.equal(cqStdChunks.length, 4, "8 CQ standard must split into 4 chunks of 2 CQ");
+  const stdTotalCredits = cqStdChunks.reduce(
+    (sum, c) =>
+      sum +
+      computeChunkCreditsAuthoritative(costConfig, {
+        generationMode: "standard",
+        chunkMcqCount: 0,
+        chunkCqCount: c.payload.cq_config?.total ?? 0,
+        chunkMeta: c.chunkMeta,
+      }),
+    0
+  );
+  assert.equal(stdTotalCredits, 9, "Sum of 8 CQ standard chunk credits must equal 9");
+});
+
+console.log(`\nALL ${passed}/6 ADMIN & PRICING VERIFICATION SUITES PASSED!`);

@@ -19,6 +19,10 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  buildClientGenerationChunks,
+  type GenerationChunk,
+} from "@/lib/config/batch-plan";
+import {
   estimateGenerationCredits,
   type CostConfig,
 } from "@/lib/config/cost";
@@ -181,10 +185,24 @@ export function QuestionBuilderForm({
     getDefaultAllowTables(PAPER_SUBJECTS_BY_GROUP.science[0])
   );
 
-  // Validation, generation & collapsible JSON preview state
+  // Validation, generation, chunked progress & collapsible JSON preview state
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    currentChunk: number;
+    totalChunks: number;
+    labelBn: string;
+    savedCount: number;
+    setId: string | null;
+  } | null>(null);
+  const [failedResumeState, setFailedResumeState] = useState<{
+    chunks: GenerationChunk[];
+    nextChunkIndex: number;
+    setId: string | null;
+    summaries: string[];
+    savedCount: number;
+  } | null>(null);
   const [showJsonPreview, setShowJsonPreview] = useState(false);
   const [previewPayload, setPreviewPayload] =
     useState<QuestionBuilderPayload | null>(null);
@@ -417,6 +435,126 @@ export function QuestionBuilderForm({
     return parsed.data;
   }
 
+  async function runChunkedGeneration(params: {
+    chunks: GenerationChunk[];
+    startIndex: number;
+    initialSetId: string | null;
+    initialSummaries: string[];
+    initialSavedCount: number;
+  }) {
+    setApiError(null);
+    setFailedResumeState(null);
+    setIsGenerating(true);
+
+    let activeSetId = params.initialSetId;
+    const accumulatedSummaries = [...params.initialSummaries];
+    let savedCount = params.initialSavedCount;
+    let didRedirect = false;
+
+    try {
+      for (let idx = params.startIndex; idx < params.chunks.length; idx++) {
+        const chunk = params.chunks[idx];
+        setBatchProgress({
+          currentChunk: idx + 1,
+          totalChunks: chunk.totalChunks,
+          labelBn: chunk.labelBn,
+          savedCount,
+          setId: activeSetId,
+        });
+
+        const controller = new AbortController();
+        // Per-chunk client timeout (58s — safely matches Vercel 60s maxDuration)
+        const timeoutId = setTimeout(() => controller.abort(), 58000);
+
+        try {
+          const response = await fetch("/api/questions/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...chunk.payload,
+              ...(activeSetId ? { append_to_set_id: activeSetId } : {}),
+              ...(accumulatedSummaries.length > 0
+                ? { previous_summaries: accumulatedSummaries.slice(-20) }
+                : {}),
+              chunk_meta: chunk.chunkMeta,
+            }),
+            signal: controller.signal,
+          });
+
+          const rawText = await response.text().catch(() => "");
+          type ChunkApiResponse = {
+            setId?: string;
+            questionsCount?: number;
+            totalSetQuestionsCount?: number;
+            generatedSummaries?: string[];
+            error?: string;
+          };
+          let data: ChunkApiResponse | null = null;
+          if (rawText) {
+            try {
+              data = JSON.parse(rawText) as ChunkApiResponse;
+            } catch {
+              data = null;
+            }
+          }
+
+          if (!response.ok || !data?.setId) {
+            const errMsg =
+              data?.error ??
+              (response.status === 504
+                ? `ব্যাচ ${idx + 1}/${chunk.totalChunks}-এ সার্ভারের সময় শেষ হয়ে গেছে (504)। আগের তৈরি প্রশ্নগুলো নিরাপদে সংরক্ষিত আছে—নিচ থেকে বাকি প্রশ্নগুলো আবার চেষ্টা করতে পারেন।`
+                : `ব্যাচ ${idx + 1}/${chunk.totalChunks} তৈরি করতে সমস্যা হয়েছে (HTTP ${response.status})।`);
+            setApiError(errMsg);
+            setFailedResumeState({
+              chunks: params.chunks,
+              nextChunkIndex: idx,
+              setId: activeSetId,
+              summaries: accumulatedSummaries,
+              savedCount,
+            });
+            return;
+          }
+
+          activeSetId = data.setId;
+          savedCount =
+            typeof data.totalSetQuestionsCount === "number"
+              ? data.totalSetQuestionsCount
+              : savedCount + (data.questionsCount ?? 0);
+          if (Array.isArray(data.generatedSummaries)) {
+            accumulatedSummaries.push(...data.generatedSummaries);
+          }
+        } catch (err) {
+          const errMsg =
+            err instanceof Error && err.name === "AbortError"
+              ? `ব্যাচ ${idx + 1}/${chunk.totalChunks} তৈরি করতে নির্ধারিত সময়ের বেশি লেগেছে। আগের তৈরি প্রশ্নগুলো নিরাপদে আছে—বাকিগুলো আবার চেষ্টা করুন।`
+              : `ব্যাচ ${idx + 1}/${chunk.totalChunks}-এ নেটওয়ার্ক সংযোগ বিচ্ছিন্ন হয়েছে।`;
+          setApiError(errMsg);
+          setFailedResumeState({
+            chunks: params.chunks,
+            nextChunkIndex: idx,
+            setId: activeSetId,
+            summaries: accumulatedSummaries,
+            savedCount,
+          });
+          return;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }
+
+      if (activeSetId) {
+        didRedirect = true;
+        router.push(`/dashboard/sets/${activeSetId}`);
+        router.refresh();
+      }
+    } finally {
+      if (!didRedirect) {
+        setIsGenerating(false);
+        setBatchProgress(null);
+      }
+    }
+  }
+
   async function handleGenerateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setApiError(null);
@@ -426,59 +564,25 @@ export function QuestionBuilderForm({
     if (!payload) return;
 
     setPreviewPayload(payload);
-    setIsGenerating(true);
+    const chunks = buildClientGenerationChunks(payload);
+    await runChunkedGeneration({
+      chunks,
+      startIndex: 0,
+      initialSetId: null,
+      initialSummaries: [],
+      initialSavedCount: 0,
+    });
+  }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 190000);
-    let didRedirect = false;
-
-    try {
-      const response = await fetch("/api/questions/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-
-      const rawText = await response.text().catch(() => "");
-      let data: { setId?: string; error?: string } | null = null;
-      if (rawText) {
-        try {
-          data = JSON.parse(rawText) as { setId?: string; error?: string };
-        } catch {
-          data = null;
-        }
-      }
-
-      if (!response.ok || !data?.setId) {
-        setApiError(
-          data?.error ??
-            (response.status === 504
-              ? "প্রশ্নপত্র তৈরির নির্ধারিত সময় শেষ হয়ে গেছে (504)। অনুগ্রহ করে প্রশ্ন সংখ্যা কমিয়ে বা কিছুক্ষণ পর আবার চেষ্টা করুন।"
-              : `প্রশ্নপত্র তৈরি করতে সমস্যা হয়েছে (HTTP ${response.status})। অনুগ্রহ করে আবার চেষ্টা করুন।`)
-        );
-        return;
-      }
-
-      didRedirect = true;
-      router.push(`/dashboard/sets/${data.setId}`);
-      router.refresh();
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        setApiError(
-          "প্রশ্নপত্র তৈরি করতে নির্ধারিত ১৯০ সেকেন্ডের বেশি সময় লেগে যাওয়ায় রিকোয়েস্ট বাতিল করা হয়েছে। অনুগ্রহ করে প্রশ্ন সংখ্যা কমিয়ে বা কিছুক্ষণ পর আবার চেষ্টা করুন।"
-        );
-      } else {
-        setApiError(
-          "সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।"
-        );
-      }
-    } finally {
-      clearTimeout(timeoutId);
-      if (!didRedirect) {
-        setIsGenerating(false);
-      }
-    }
+  async function handleRetryRemainingChunks() {
+    if (!failedResumeState || isGenerating) return;
+    await runChunkedGeneration({
+      chunks: failedResumeState.chunks,
+      startIndex: failedResumeState.nextChunkIndex,
+      initialSetId: failedResumeState.setId,
+      initialSummaries: failedResumeState.summaries,
+      initialSavedCount: failedResumeState.savedCount,
+    });
   }
 
   function handleToggleJsonPreview() {
@@ -838,32 +942,93 @@ export function QuestionBuilderForm({
         </div>
       )}
 
-      {/* API Error */}
+      {/* API Error with Partial-Save Recovery & Retry */}
       {apiError && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800"
+          className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800 space-y-3"
         >
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>{apiError}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0"
+              aria-hidden="true"
+            />
+            <span>{apiError}</span>
+          </div>
+
+          {failedResumeState && (
+            <div className="flex flex-wrap items-center gap-2.5 pl-7">
+              <button
+                type="button"
+                onClick={handleRetryRemainingChunks}
+                disabled={isGenerating}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-60"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  বাকি প্রশ্নগুলো আবার চেষ্টা করুন (ব্যাচ{" "}
+                  {failedResumeState.nextChunkIndex + 1}/
+                  {failedResumeState.chunks.length})
+                </span>
+              </button>
+
+              {failedResumeState.setId && (
+                <Link
+                  href={`/dashboard/sets/${failedResumeState.setId}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
+                >
+                  <span>
+                    তৈরি হওয়া প্রশ্নপত্র দেখুন ({failedResumeState.savedCount}টি)
+                  </span>
+                </Link>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Live Generation Status Banner */}
+      {/* Live Chunked Generation Status Banner */}
       {isGenerating && (
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs sm:text-sm font-medium text-emerald-900"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs sm:text-sm font-medium text-emerald-900 space-y-2.5"
         >
-          <Loader2
-            className="h-4 w-4 shrink-0 animate-spin text-emerald-700"
-            aria-hidden="true"
-          />
-          <span>
-            প্রশ্নপত্র তৈরি হচ্ছে (বড় ৮টি CQ সেটে সাধারণত ৩০–৯০ সেকেন্ড লাগতে
-            পারে)...
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Loader2
+                className="h-4 w-4 shrink-0 animate-spin text-emerald-700"
+                aria-hidden="true"
+              />
+              <span>
+                {batchProgress?.labelBn ??
+                  "প্রশ্নপত্র তৈরি হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন..."}
+              </span>
+            </div>
+            {batchProgress && batchProgress.totalChunks > 1 && (
+              <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200">
+                ব্যাচ {batchProgress.currentChunk}/{batchProgress.totalChunks}
+              </span>
+            )}
+          </div>
+
+          {batchProgress && batchProgress.totalChunks > 1 && (
+            <div className="h-2 w-full overflow-hidden rounded-full bg-emerald-100">
+              <div
+                className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                style={{
+                  width: `${Math.max(
+                    8,
+                    Math.round(
+                      ((batchProgress.currentChunk - 0.5) /
+                        batchProgress.totalChunks) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 

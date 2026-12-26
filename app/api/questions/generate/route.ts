@@ -13,7 +13,8 @@ import type {
   GeneratedQuestionItem,
   QuestionSlotRequest,
 } from "@/lib/ai/prompts";
-import { estimateGenerationCredits } from "@/lib/config/cost";
+import { z } from "zod";
+import { computeChunkCreditsAuthoritative } from "@/lib/config/batch-plan";
 import { getEffectiveCostConfig } from "@/lib/supabase/settings";
 import { evaluateGenerationAccess } from "@/lib/types/billing";
 import {
@@ -63,23 +64,76 @@ const DIFFICULTY_RANK: Record<DifficultyTier, number> = {
   hard_unconventional: 3,
 };
 
-// Per-user sliding-window rate limiter (max 8 generation requests per 5 minutes)
+// Per-user sliding-window rate limiter:
+// - Strict for new question sets: max 8 new sets per 5 minutes
+// - Generous for append chunks belonging to an existing set: max 30 chunks per 5 minutes (<= 15 per set)
 const GEN_RATE_WINDOW_MS = 5 * 60 * 1000;
-const GEN_MAX_PER_WINDOW = 8;
-const userGenTimestamps = new Map<string, number[]>();
+const GEN_MAX_NEW_SETS_PER_WINDOW = 8;
+const GEN_MAX_APPEND_CHUNKS_PER_WINDOW = 30;
+const GEN_MAX_CHUNKS_PER_SET = 15;
+const userNewSetTimestamps = new Map<string, number[]>();
+const userAppendTimestamps = new Map<string, number[]>();
+const setChunkCounts = new Map<string, number>();
 
-function isGenerationRateLimited(userId: string): boolean {
+function isGenerationRateLimited(
+  userId: string,
+  appendToSetId?: string | null
+): boolean {
   const now = Date.now();
-  const recent = (userGenTimestamps.get(userId) ?? []).filter(
+  if (appendToSetId) {
+    const recentAppends = (userAppendTimestamps.get(userId) ?? []).filter(
+      (ts) => now - ts < GEN_RATE_WINDOW_MS
+    );
+    const countForSet = setChunkCounts.get(appendToSetId) ?? 0;
+    if (
+      recentAppends.length >= GEN_MAX_APPEND_CHUNKS_PER_WINDOW ||
+      countForSet >= GEN_MAX_CHUNKS_PER_SET
+    ) {
+      userAppendTimestamps.set(userId, recentAppends);
+      return true;
+    }
+    recentAppends.push(now);
+    userAppendTimestamps.set(userId, recentAppends);
+    setChunkCounts.set(appendToSetId, countForSet + 1);
+    return false;
+  }
+
+  const recentNew = (userNewSetTimestamps.get(userId) ?? []).filter(
     (ts) => now - ts < GEN_RATE_WINDOW_MS
   );
-  if (recent.length >= GEN_MAX_PER_WINDOW) {
-    userGenTimestamps.set(userId, recent);
+  if (recentNew.length >= GEN_MAX_NEW_SETS_PER_WINDOW) {
+    userNewSetTimestamps.set(userId, recentNew);
     return true;
   }
-  recent.push(now);
-  userGenTimestamps.set(userId, recent);
+  recentNew.push(now);
+  userNewSetTimestamps.set(userId, recentNew);
   return false;
+}
+
+const chunkEnvelopeSchema = z.object({
+  append_to_set_id: z.string().uuid().optional().nullable(),
+  previous_summaries: z.array(z.string().trim().max(200)).max(25).optional(),
+  chunk_meta: z
+    .object({
+      chunk_index: z.number().int().min(0).max(20),
+      total_chunks: z.number().int().min(1).max(20),
+      full_mcq_count: z.number().int().min(0).max(50),
+      full_cq_count: z.number().int().min(0).max(20),
+      full_format_type: z.enum(["CQ", "MCQ", "GRAMMAR", "MIXED"]),
+    })
+    .optional()
+    .nullable(),
+});
+
+function summarizeQuestionForDedup(item: GeneratedQuestionItem): string {
+  const promptRec = item.prompt_data as Record<string, unknown> | undefined;
+  const promptQuestion =
+    typeof promptRec?.question === "string" ? promptRec.question.trim() : "";
+  const raw =
+    (item.stimulus_text && item.stimulus_text.trim()) ||
+    promptQuestion ||
+    (item.prompt_data?.sub_questions?.[0]?.text ?? "");
+  return raw.replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
 function logAndFormatDbError(
@@ -323,21 +377,32 @@ export async function POST(request: NextRequest) {
     }
     logUserId = user.id;
 
-    if (isGenerationRateLimited(user.id)) {
+    const rawBody = await request.json().catch(() => null);
+    if (!rawBody || typeof rawBody !== "object") {
+      return NextResponse.json(
+        { error: "রিকোয়েস্ট ডেটা সঠিক নয়।" },
+        { status: 400 }
+      );
+    }
+
+    const envelopeParsed = chunkEnvelopeSchema.safeParse(rawBody);
+    const appendToSetId = envelopeParsed.success
+      ? (envelopeParsed.data.append_to_set_id ?? null)
+      : null;
+    const previousSummaries = envelopeParsed.success
+      ? (envelopeParsed.data.previous_summaries ?? [])
+      : [];
+    const chunkMeta = envelopeParsed.success
+      ? (envelopeParsed.data.chunk_meta ?? null)
+      : null;
+
+    if (isGenerationRateLimited(user.id, appendToSetId)) {
       return NextResponse.json(
         {
           error:
             "অনেকগুলো প্রশ্নপত্র একসাথে তৈরি করার চেষ্টা করা হয়েছে। অনুগ্রহ করে কয়েক মিনিট পর আবার চেষ্টা করুন।",
         },
         { status: 429 }
-      );
-    }
-
-    const rawBody = await request.json().catch(() => null);
-    if (!rawBody || typeof rawBody !== "object") {
-      return NextResponse.json(
-        { error: "রিকোয়েস্ট ডেটা সঠিক নয়।" },
-        { status: 400 }
       );
     }
 
@@ -397,6 +462,29 @@ export async function POST(request: NextRequest) {
         : {}),
     };
 
+    // Build prompt-only payload with previous batch summaries to prevent duplicate stimuli/questions
+    const dedupBlock =
+      previousSummaries.length > 0
+        ? [
+            "আগের ব্যাচে নিচের উদ্দীপক/প্রশ্নগুলো ইতিমধ্যেই তৈরি হয়ে গেছে—এগুলোর কোনোটি পুনরাবৃত্তি করবে না, সম্পূর্ণ ভিন্ন উদ্দীপক ও প্রশ্ন তৈরি করো:",
+            ...previousSummaries.map((s, idx) => `${idx + 1}. ${s}`),
+          ].join("\n")
+        : "";
+    const aiPayload: QuestionBuilderPayload = dedupBlock
+      ? {
+          ...effectivePayload,
+          design_controls: {
+            ...effectivePayload.design_controls,
+            custom_instruction: [
+              effectivePayload.design_controls.custom_instruction,
+              dedupBlock,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          },
+        }
+      : effectivePayload;
+
     const profile = await getUserProfileAdmin(user.id);
     if (!profile) {
       return NextResponse.json(
@@ -424,13 +512,47 @@ export async function POST(request: NextRequest) {
 
     const totalMcqSlots = slots.filter((s) => s.question_type === "MCQ").length;
     const totalCqSlots = slots.filter((s) => s.question_type === "CQ").length;
-    const baseCreditCost = estimateGenerationCredits(costConfig, {
+    const baseCreditCost = computeChunkCreditsAuthoritative(costConfig, {
       generationMode: payload.generation_mode,
-      mcqCount: totalMcqSlots,
-      cqCount: totalCqSlots,
+      chunkMcqCount: totalMcqSlots,
+      chunkCqCount: totalCqSlots,
+      chunkMeta,
     });
 
     const admin = getSupabaseAdminClient();
+
+    // IDOR protection when appending to an existing question_set
+    let existingPositionOffset = 0;
+    if (appendToSetId) {
+      const { data: existingSet } = await admin
+        .from("question_sets")
+        .select("id, user_id")
+        .eq("id", appendToSetId)
+        .maybeSingle<{ id: string; user_id: string }>();
+
+      if (!existingSet) {
+        return NextResponse.json(
+          { error: "টার্গেট প্রশ্নপত্রটি পাওয়া যায়নি।" },
+          { status: 404 }
+        );
+      }
+      if (existingSet.user_id !== user.id) {
+        return NextResponse.json(
+          { error: "এই প্রশ্নপত্রে প্রশ্ন যোগ করার অনুমতি আপনার নেই।" },
+          { status: 403 }
+        );
+      }
+
+      const { data: lastQ } = await admin
+        .from("questions")
+        .select("position")
+        .eq("set_id", appendToSetId)
+        .order("position", { ascending: false })
+        .limit(1)
+        .maybeSingle<{ position: number }>();
+
+      existingPositionOffset = lastQ?.position ?? 0;
+    }
     const hasPrivateSource =
       payload.design_controls.source_text.trim().length > 0;
     const hasCustomInstruction =
@@ -537,10 +659,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Generate only the remaining slots with AI pipeline (overall 180s budget)
-    const requestDeadlineMs = Date.now() + 180000;
+    // 2. Generate only the remaining slots with AI pipeline (45s server budget safely inside Vercel 60s maxDuration)
+    const requestDeadlineMs = Date.now() + 45000;
     const newlyGenerated = await runQuestionGenerationPipeline(
-      effectivePayload,
+      aiPayload,
       missingSlots,
       { deadlineMs: requestDeadlineMs }
     );
@@ -619,38 +741,44 @@ export async function POST(request: NextRequest) {
 
     const orderedQuestions = orderQuestions(combined, payload);
 
-    // 6. Save question_sets (strictly matching Supabase schema & NOT NULL constraints)
-    const { data: createdSet, error: setInsertError } = await admin
-      .from("question_sets")
-      .insert({
-        user_id: user.id,
-        title: payload.title,
-        subject_group: payload.subject_group,
-        paper_subject: payload.paper_subject,
-        chapter_topic: payload.chapter_topic || "",
-        programming_lang: payload.programming_lang || "none",
-        format_type: payload.format_type,
-        duration_minutes: payload.duration_minutes,
-        total_marks: payload.total_marks,
-        settings_json: effectivePayload ?? {},
-      })
-      .select("id")
-      .single<{ id: string }>();
+    // 6. Create new question_set OR append to verified existing set
+    let targetSetId: string;
+    if (appendToSetId) {
+      targetSetId = appendToSetId;
+    } else {
+      const { data: createdSet, error: setInsertError } = await admin
+        .from("question_sets")
+        .insert({
+          user_id: user.id,
+          title: payload.title,
+          subject_group: payload.subject_group,
+          paper_subject: payload.paper_subject,
+          chapter_topic: payload.chapter_topic || "",
+          programming_lang: payload.programming_lang || "none",
+          format_type: chunkMeta?.full_format_type ?? payload.format_type,
+          duration_minutes: payload.duration_minutes,
+          total_marks: payload.total_marks,
+          settings_json: effectivePayload ?? {},
+        })
+        .select("id")
+        .single<{ id: string }>();
 
-    if (setInsertError || !createdSet) {
-      const msg = logAndFormatDbError(
-        "question_sets insert",
-        "প্রশ্নপত্র ডেটাবেজে সংরক্ষণ করা যায়নি।",
-        setInsertError
-      );
-      return NextResponse.json({ error: msg }, { status: 500 });
+      if (setInsertError || !createdSet) {
+        const msg = logAndFormatDbError(
+          "question_sets insert",
+          "প্রশ্নপত্র ডেটাবেজে সংরক্ষণ করা যায়নি।",
+          setInsertError
+        );
+        return NextResponse.json({ error: msg }, { status: 500 });
+      }
+      targetSetId = createdSet.id;
     }
 
     // 7. Save questions (strictly matching Supabase schema & NOT NULL constraints)
     const questionRows = orderedQuestions.map((entry, index) => ({
-      set_id: createdSet.id,
+      set_id: targetSetId,
       user_id: user.id,
-      position: index + 1,
+      position: existingPositionOffset + index + 1,
       question_type: entry.item.question_type,
       difficulty_tier: entry.item.difficulty_tier,
       style_tag: entry.item.style_tag || "standard",
@@ -669,8 +797,10 @@ export async function POST(request: NextRequest) {
       .insert(questionRows);
 
     if (questionsInsertError) {
-      // Rollback orphaned question_set if questions insert fails (no credits deducted)
-      await admin.from("question_sets").delete().eq("id", createdSet.id);
+      // Rollback newly created orphaned set ONLY when not appending to an existing set (no credits deducted)
+      if (!appendToSetId) {
+        await admin.from("question_sets").delete().eq("id", targetSetId);
+      }
       const msg = logAndFormatDbError(
         "questions insert",
         "প্রশ্নগুলো ডেটাবেজে সংরক্ষণ করা যায়নি।",
@@ -679,28 +809,39 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: msg }, { status: 500 });
     }
 
-    // 8. Deduct credits after successful save
+    // 8. Deduct credits ONLY after successful DB save
+    const batchTag =
+      chunkMeta && chunkMeta.total_chunks > 1
+        ? ` [ব্যাচ ${chunkMeta.chunk_index + 1}/${chunkMeta.total_chunks}]`
+        : "";
     const remainingCredits = await deductUserCredits(
       profile,
       creditsToCharge,
-      `${payload.paper_subject} (${payload.format_type})`
+      `${payload.paper_subject} (${payload.format_type})${batchTag}`
     );
     await recordGenerationLog({
       status: "success",
       http_status: 200,
-      set_id: createdSet.id,
+      set_id: targetSetId,
       credits_charged: creditsToCharge,
+      error_summary: batchTag ? batchTag.trim() : null,
     });
     console.info(
-      `[gen] db insert done | setId=${createdSet.id} | questions=${orderedQuestions.length}`
+      `[gen] db insert done | setId=${targetSetId} | questions=${orderedQuestions.length}${batchTag}`
     );
 
+    const generatedSummaries = orderedQuestions
+      .map((entry) => summarizeQuestionForDedup(entry.item))
+      .filter((s) => s.length > 0);
+
     return NextResponse.json({
-      setId: createdSet.id,
+      setId: targetSetId,
       questionsCount: orderedQuestions.length,
+      totalSetQuestionsCount: existingPositionOffset + orderedQuestions.length,
       cacheHits,
       creditsCharged: creditsToCharge,
       remainingCredits,
+      generatedSummaries,
     });
   } catch (err) {
     if (err instanceof AiClientError) {
