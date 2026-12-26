@@ -131,6 +131,132 @@ export const dataTableDiagramSchema = z.object({
   note: z.string().optional(),
 });
 
+export const physicsCircuitDiagramSchema = z.object({
+  type: z.literal("physics_circuit"),
+  title: z.string().optional(),
+  configuration: z
+    .enum(["series", "parallel", "mixed", "wheatstone"])
+    .optional()
+    .default("series"),
+  battery_label: z.string().optional(),
+  resistors: z.array(z.string().min(1)).min(1).max(6),
+  ammeter: z.boolean().optional(),
+  voltmeter: z.boolean().optional(),
+  note: z.string().optional(),
+});
+
+export const physicsOpticsMechanicsDiagramSchema = z.object({
+  type: z.literal("physics_optics_mechanics"),
+  title: z.string().optional(),
+  subtype: z.enum([
+    "mirror",
+    "lens",
+    "prism",
+    "inclined_plane",
+    "projectile",
+    "pendulum",
+    "pulley",
+    "vector",
+  ]),
+  labels: z.array(z.string()).optional().default([]),
+  angle_deg: z.string().optional(),
+  note: z.string().optional(),
+});
+
+export const coordinateGraphDiagramSchema = z.object({
+  type: z.literal("coordinate_graph"),
+  title: z.string().optional(),
+  x_label: z.string().optional().default("x"),
+  y_label: z.string().optional().default("y"),
+  curve_type: z
+    .enum([
+      "linear",
+      "parabola",
+      "circle",
+      "ellipse",
+      "hyperbola",
+      "sine",
+      "enthalpy",
+      "enzyme",
+      "bell",
+      "step",
+    ])
+    .optional()
+    .default("linear"),
+  annotations: z.array(z.string()).optional().default([]),
+});
+
+export const mathMatrixDiagramSchema = z.object({
+  type: z.literal("math_matrix"),
+  title: z.string().optional(),
+  name: z.string().optional(),
+  kind: z.enum(["matrix", "determinant"]).optional().default("matrix"),
+  rows: z.array(z.array(z.string()).min(1)).min(1),
+});
+
+export const punnettSquareDiagramSchema = z.object({
+  type: z.literal("punnett_square"),
+  title: z.string().optional(),
+  parent1_label: z.string().optional(),
+  parent2_label: z.string().optional(),
+  parent1_gametes: z.array(z.string().min(1)).min(2).max(4),
+  parent2_gametes: z.array(z.string().min(1)).min(2).max(4),
+  cells: z.array(z.array(z.string()).min(2)).min(2),
+});
+
+export const flowchartDiagramSchema = z.object({
+  type: z.literal("flowchart"),
+  title: z.string().optional(),
+  nodes: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        shape: z
+          .enum(["oval", "parallelogram", "rectangle", "diamond"])
+          .optional()
+          .default("rectangle"),
+        text: z.string().min(1),
+      })
+    )
+    .min(2)
+    .max(8),
+  edges: z
+    .array(
+      z.object({
+        from: z.string().min(1),
+        to: z.string().min(1),
+        label: z.string().optional(),
+      })
+    )
+    .optional()
+    .default([]),
+});
+
+export const vennDiagramSchema = z.object({
+  type: z.literal("venn_diagram"),
+  title: z.string().optional(),
+  universal_label: z.string().optional(),
+  left_label: z.string().min(1),
+  right_label: z.string().min(1),
+  left_value: z.string().optional(),
+  right_value: z.string().optional(),
+  intersection_value: z.string().optional(),
+});
+
+export const biologySchematicDiagramSchema = z.object({
+  type: z.literal("biology_schematic"),
+  title: z.string().optional(),
+  subtype: z.enum(["dna_helix", "food_chain", "pedigree", "process_flow"]),
+  steps: z.array(z.string().min(1)).min(2).max(6),
+});
+
+export const matchTableDiagramSchema = z.object({
+  type: z.literal("match_table"),
+  title: z.string().optional(),
+  headers: z.array(z.string()).min(2),
+  rows: z.array(z.array(z.string()).min(2)).min(1),
+});
+
 export const diagramSchema = z.discriminatedUnion("type", [
   chemicalReactionDiagramSchema,
   organicReactionDiagramSchema,
@@ -140,6 +266,15 @@ export const diagramSchema = z.discriminatedUnion("type", [
   titrationSetupDiagramSchema,
   gasContainerDiagramSchema,
   dataTableDiagramSchema,
+  physicsCircuitDiagramSchema,
+  physicsOpticsMechanicsDiagramSchema,
+  coordinateGraphDiagramSchema,
+  mathMatrixDiagramSchema,
+  punnettSquareDiagramSchema,
+  flowchartDiagramSchema,
+  vennDiagramSchema,
+  biologySchematicDiagramSchema,
+  matchTableDiagramSchema,
 ]);
 
 export type ChemicalReactionDiagram = z.infer<
@@ -156,6 +291,21 @@ export type ElectrolysisCellDiagram = z.infer<
 export type TitrationSetupDiagram = z.infer<typeof titrationSetupDiagramSchema>;
 export type GasContainerDiagram = z.infer<typeof gasContainerDiagramSchema>;
 export type DataTableDiagram = z.infer<typeof dataTableDiagramSchema>;
+export type PhysicsCircuitDiagram = z.infer<typeof physicsCircuitDiagramSchema>;
+export type PhysicsOpticsMechanicsDiagram = z.infer<
+  typeof physicsOpticsMechanicsDiagramSchema
+>;
+export type CoordinateGraphDiagram = z.infer<
+  typeof coordinateGraphDiagramSchema
+>;
+export type MathMatrixDiagram = z.infer<typeof mathMatrixDiagramSchema>;
+export type PunnettSquareDiagram = z.infer<typeof punnettSquareDiagramSchema>;
+export type FlowchartDiagram = z.infer<typeof flowchartDiagramSchema>;
+export type VennDiagram = z.infer<typeof vennDiagramSchema>;
+export type BiologySchematicDiagram = z.infer<
+  typeof biologySchematicDiagramSchema
+>;
+export type MatchTableDiagram = z.infer<typeof matchTableDiagramSchema>;
 export type QuestionDiagram = z.infer<typeof diagramSchema>;
 
 const TYPE_ALIAS_MAP: Readonly<Record<string, string>> = {
@@ -203,6 +353,24 @@ const TYPE_ALIAS_MAP: Readonly<Record<string, string>> = {
   circuit: "logic_circuit",
   logic_gate: "logic_circuit",
   logic_gates: "logic_circuit",
+
+  // physics / math / biology / english universal diagram aliases
+  electric_circuit: "physics_circuit",
+  resistor_circuit: "physics_circuit",
+  wheatstone_bridge: "physics_circuit",
+  optics: "physics_optics_mechanics",
+  mechanics: "physics_optics_mechanics",
+  graph: "coordinate_graph",
+  energy_profile: "coordinate_graph",
+  matrix: "math_matrix",
+  determinant: "math_matrix",
+  punnett: "punnett_square",
+  flow_chart: "flowchart",
+  venn: "venn_diagram",
+  food_chain: "biology_schematic",
+  dna: "biology_schematic",
+  match_column: "match_table",
+  substitution_table: "match_table",
 };
 
 function asString(val: unknown): string | undefined {

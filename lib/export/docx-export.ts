@@ -114,11 +114,37 @@ const CAMBRIA_MATH_FONT_OBJ = {
   eastAsia: "Cambria Math",
 };
 
-// Unicode math, Greek, set, relation, and super/subscript glyphs that MUST use Cambria Math (never SutonnyMJ)
+// Unicode math, Greek, set, geometry, relation, and arrow glyphs that MUST use Cambria Math (never SutonnyMJ)
 const MATH_GLYPH_SPLIT_REGEX =
-  /([∈∉⊂⊆⊃⊇∪∩∅∀∃∴∵ℝℕℤℚℂα-ωΑ-Ω∞≤≥≠≈≡∝±∓×÷·→←⇒⇐⇔⇌°∂∇∑∏∫√⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉]+)/g;
+  /([∈∉⊂⊆⊃⊇∪∩∅∀∃∴∵ℝℕℤℚℂα-ωΑ-Ω∞≤≥≠≈≡∝±∓×÷·→←↔⇒⇐⇔⇌°∂∇∑∏∫√∠△⊥∥]+)/g;
 
-const CODE_FONT = "Courier New";
+const CODE_FONT = "Consolas";
+
+/**
+ * Detects English 1st/2nd Paper or pure-English papers so Bijoy (SutonnyMJ) conversion
+ * is completely bypassed — preserving apostrophes, quotes, and punctuation in clean Unicode.
+ */
+function isEnglishPaper(
+  questionSet: ViewerQuestionSetMeta,
+  questions: ViewerQuestionItem[]
+): boolean {
+  const subj = `${questionSet.paper_subject ?? ""} ${questionSet.title ?? ""}`;
+  if (/ইংরেজি|\benglish\b/i.test(subj)) {
+    return true;
+  }
+  const sampleText = questions
+    .slice(0, 6)
+    .map(
+      (q) =>
+        `${q.stimulus_text ?? ""} ${q.prompt_data?.question ?? ""} ${q.prompt_data?.instruction ?? ""}`
+    )
+    .join(" ");
+  return (
+    sampleText.trim().length > 20 &&
+    !/[\u0980-\u09FF]/.test(sampleText) &&
+    /[A-Za-z]{4,}/.test(sampleText)
+  );
+}
 
 const DIAGRAM_PLACEHOLDER_REGEX = /\[চিত্র যুক্ত করুন[^\]]*\]/;
 const INLINE_CODE_REGEX = /(`[^`\n]+`)/g;
@@ -179,6 +205,14 @@ const UNICODE_SUBSCRIPT_MAP: Readonly<Record<string, string>> = {
   "₇": "7",
   "₈": "8",
   "₉": "9",
+  "₊": "+",
+  "₋": "-",
+  "₌": "=",
+  "₍": "(",
+  "₎": ")",
+  "ᵢ": "i",
+  "ₐ": "a",
+  "ₓ": "x",
 };
 
 const UNICODE_SUPERSCRIPT_MAP: Readonly<Record<string, string>> = {
@@ -194,20 +228,31 @@ const UNICODE_SUPERSCRIPT_MAP: Readonly<Record<string, string>> = {
   "⁹": "9",
   "⁺": "+",
   "⁻": "-",
+  "⁼": "=",
+  "⁽": "(",
+  "⁾": ")",
+  "ⁿ": "n",
+  "ⁱ": "i",
 };
 
 /**
- * Splits English/math/formula text containing raw `_` subscripts (`S_N1`, `E°_cell`, `K_sp`),
- * Unicode subscripts/superscripts (`N₂`, `O₂`, `C₆H₆`, `H₂SO₄`, `Zn²⁺`, `Cu²⁺`), `E°cell`,
- * AND raw `^` superscripts (`(1+x)^n`) into native Word `<w:vertAlign w:val="subscript|superscript"/>`
- * TextRuns in Times New Roman / Cambria Math (NEVER SutonnyMJ!), and converts `->` to `→`.
+ * Splits English/math/formula text containing raw `_` subscripts (`S_N1`, `v_0`, `E°_cell`, `K_sp`),
+ * Unicode subscripts/superscripts (`₀-₉`, `⁰-⁹`, `⁺⁻⁼⁽⁾`, `ⁿ`, `ᵢ`, `ₐ`, `ₓ`), `E°cell`,
+ * AND raw `^` superscripts (`(1+x)^n`, `x^2`) into native Word `<w:vertAlign w:val="subscript|superscript"/>`
+ * TextRuns in Times New Roman / Cambria Math (NEVER SutonnyMJ!), and normalizes ASCII operators outside code.
  */
 function makeEnglishFormulaRuns(
   rawText: string,
   opts?: { bold?: boolean; italics?: boolean; size?: number; color?: string }
 ): TextRun[] {
   const size = opts?.size ?? 22;
-  const text = rawText.replace(/->/g, "→").replace(/\bE°cell\b/g, "E°_cell");
+  const text = rawText
+    .replace(/->/g, "→")
+    .replace(/=>/g, "⇒")
+    .replace(/<=/g, "≤")
+    .replace(/>=/g, "≥")
+    .replace(/!=/g, "≠")
+    .replace(/\bE°cell\b/g, "E°_cell");
   const runs: TextRun[] = [];
 
   // Match:
@@ -216,10 +261,10 @@ function makeEnglishFormulaRuns(
   // 5-6:  X_sub
   // 7:    ^{sup}
   // 8:    ^sup
-  // 9:    Unicode subscripts [₀-₉]+
-  // 10:   Unicode superscripts [⁰-⁹⁺⁻]+
+  // 9:    Unicode subscripts [₀-₉₊₋₌₍₎ᵢₐₓ]+
+  // 10:   Unicode superscripts [⁰-⁹⁺⁻⁼⁽⁾ⁿⁱ]+
   const scriptRegex =
-    /(S)_N([12])\b|([A-Za-z][°]?|\bE°)_\{([^}]+)\}|([A-Za-z][°]?|\bE°)_([A-Za-z0-9/⁺⁻²³¹⁰+-]+)|\^\{([^}]+)\}|\^([A-Za-z0-9+-]+)|([₀₁₂₃₄₅₆₇₈₉]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)/g;
+    /(S)_N([12])\b|([A-Za-z][°]?|\bE°)_\{([^}]+)\}|([A-Za-z][°]?|\bE°)_([A-Za-z0-9/⁺⁻²³¹⁰+-]+)|\^\{([^}]+)\}|\^([A-Za-z0-9+-]+)|([₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₐₓ]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ]+)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -446,6 +491,7 @@ function makeCodeBlockTable(lang: string, code: string): Table {
         bold: true,
         size: 18,
         color: "047857",
+        noProof: true,
       }),
     ],
   });
@@ -460,6 +506,7 @@ function makeCodeBlockTable(lang: string, code: string): Table {
             font: CODE_FONT,
             size: 19,
             color: "0F172A",
+            noProof: true,
           }),
         ],
       })
@@ -803,8 +850,12 @@ async function buildDocxDiagramNodes(
     return nodes;
   }
 
-  // 3. Data Table / Truth Table -> native Word Table
-  if (diagram.type === "data_table" || diagram.type === "truth_table") {
+  // 3. Data Table / Truth Table / Match Table -> native Word Table
+  if (
+    diagram.type === "data_table" ||
+    diagram.type === "truth_table" ||
+    diagram.type === "match_table"
+  ) {
     const border = { style: BorderStyle.SINGLE, size: 4, color: "64748B" };
     const cellBorders = { top: border, bottom: border, left: border, right: border };
 
@@ -861,11 +912,143 @@ async function buildDocxDiagramNodes(
     return nodes;
   }
 
-  // 4. SVG Apparatus & Logic Circuit -> DOM-independent 2x high-DPI PNG (falls back to DOM SVG if needed)
+  // 3b. Punnett Square -> real bordered Word Table
+  if (diagram.type === "punnett_square") {
+    const border = { style: BorderStyle.SINGLE, size: 4, color: "334155" };
+    const cellBorders = { top: border, bottom: border, left: border, right: border };
+    const cornerLabel = [diagram.parent1_label, diagram.parent2_label]
+      .filter(Boolean)
+      .join(" × ") || "গ্যামেট";
+
+    const headerRow = new TableRow({
+      children: [cornerLabel, ...diagram.parent1_gametes].map(
+        (h) =>
+          new TableCell({
+            shading: { type: ShadingType.CLEAR, fill: "ECFDF5" },
+            borders: cellBorders,
+            margins: { top: 45, bottom: 45, left: 70, right: 70 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: makeTextRuns(h, fontMode, { bold: true, size: 20 }),
+              }),
+            ],
+          })
+      ),
+    });
+
+    const dataRows = diagram.parent2_gametes.map((g, rIdx) => {
+      const rowCells = diagram.cells[rIdx] ?? [];
+      return new TableRow({
+        children: [
+          new TableCell({
+            shading: { type: ShadingType.CLEAR, fill: "ECFDF5" },
+            borders: cellBorders,
+            margins: { top: 40, bottom: 40, left: 70, right: 70 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: makeTextRuns(g, fontMode, { bold: true, size: 20 }),
+              }),
+            ],
+          }),
+          ...diagram.parent1_gametes.map(
+            (_col, cIdx) =>
+              new TableCell({
+                borders: cellBorders,
+                margins: { top: 40, bottom: 40, left: 70, right: 70 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    children: makeTextRuns(rowCells[cIdx] ?? "", fontMode, {
+                      size: 20,
+                    }),
+                  }),
+                ],
+              })
+          ),
+        ],
+      });
+    });
+
+    nodes.push(
+      new Table({
+        width: { size: 75, type: WidthType.PERCENTAGE },
+        alignment: AlignmentType.CENTER,
+        rows: [headerRow, ...dataRows],
+      })
+    );
+    nodes.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+    return nodes;
+  }
+
+  // 3c. Math Matrix / Determinant -> clean bracketed Word Table (no raw `|` pipes!)
+  if (diagram.type === "math_matrix") {
+    const bracketBorder = { style: BorderStyle.SINGLE, size: 10, color: "0F172A" };
+    const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+    const colCount = Math.max(1, ...diagram.rows.map((r) => r.length));
+
+    if (diagram.name) {
+      nodes.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 40, after: 30 },
+          children: makeTextRuns(`${diagram.name} =`, fontMode, {
+            bold: true,
+            size: 21,
+          }),
+        })
+      );
+    }
+
+    const matrixRows = diagram.rows.map(
+      (row) =>
+        new TableRow({
+          children: Array.from({ length: colCount }, (_, cIdx) => {
+            const isLeft = cIdx === 0;
+            const isRight = cIdx === colCount - 1;
+            return new TableCell({
+              borders: {
+                top: noBorder,
+                bottom: noBorder,
+                left: isLeft ? bracketBorder : noBorder,
+                right: isRight ? bracketBorder : noBorder,
+              },
+              margins: { top: 30, bottom: 30, left: 80, right: 80 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: makeTextRuns(row[cIdx] ?? "", fontMode, {
+                    size: 20,
+                  }),
+                }),
+              ],
+            });
+          }),
+        })
+    );
+
+    nodes.push(
+      new Table({
+        width: { size: 45, type: WidthType.PERCENTAGE },
+        alignment: AlignmentType.CENTER,
+        rows: matrixRows,
+      })
+    );
+    nodes.push(new Paragraph({ spacing: { after: 60 }, children: [] }));
+    return nodes;
+  }
+
+  // 4. SVG Apparatus, Circuits, Graphs, Flowcharts & Schematics -> DOM-independent 2x high-DPI PNG
   const png =
     (await renderApparatusDiagramToPng(diagram, maxImgWidth)) ??
     (await domSvgIdToPng(domSvgId, maxImgWidth));
   if (png) {
+    // Dynamic overflow guard: cap height in booklet/2-col mode so one CQ never spills onto the next page
+    const maxImgHeight = columns === 2 ? 135 : 210;
+    const hRatio = png.height > maxImgHeight ? maxImgHeight / png.height : 1;
+    const finalW = Math.max(60, Math.round(png.width * hRatio));
+    const finalH = Math.max(40, Math.round(png.height * hRatio));
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
@@ -874,7 +1057,7 @@ async function buildDocxDiagramNodes(
           new ImageRun({
             type: "png",
             data: png.data,
-            transformation: { width: png.width, height: png.height },
+            transformation: { width: finalW, height: finalH },
           }),
         ],
       })
@@ -911,7 +1094,10 @@ export async function buildQuestionSetDocx(
   questions: ViewerQuestionItem[],
   options: DocxExportOptions
 ): Promise<Document> {
-  const { fontMode, copyMode, columns } = options;
+  const fontMode: DocxFontMode = isEnglishPaper(questionSet, questions)
+    ? "unicode"
+    : options.fontMode;
+  const { copyMode, columns } = options;
   const isTeacher = copyMode === "teacher";
   const showDifficulty = options.showDifficultyBadges ?? isTeacher;
 
@@ -1814,7 +2000,9 @@ export async function buildBookletDocx(
 ): Promise<Document> {
   const preset = BOOKLET_PRESETS[options.bookletPreset];
   const density = options.bookletDensity ?? "compact";
-  const fontMode = options.fontMode;
+  const fontMode: DocxFontMode = isEnglishPaper(questionSet, questions)
+    ? "unicode"
+    : options.fontMode;
   const isTeacher = options.copyMode === "teacher";
 
   const { contentPages, paddedPages } = buildBookletPagesEstimated(
@@ -1949,7 +2137,9 @@ export async function buildMcqFlatA4Docx(
   questions: ViewerQuestionItem[],
   options: DocxExportOptions
 ): Promise<Document> {
-  const fontMode = options.fontMode;
+  const fontMode: DocxFontMode = isEnglishPaper(questionSet, questions)
+    ? "unicode"
+    : options.fontMode;
   const isTeacher = options.copyMode === "teacher";
   const mcqQuestions = questions.filter((q) => q.question_type === "MCQ");
   const activeList = mcqQuestions.length > 0 ? mcqQuestions : questions;

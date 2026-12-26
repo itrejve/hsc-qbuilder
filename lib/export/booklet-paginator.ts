@@ -779,16 +779,16 @@ export function padPagesToMultipleOfFour(pages: BookletPage[]): BookletPage[] {
 }
 
 /**
- * Dedicated 8-CQ 2-sheet (8-page) saddle-stitch packer for `a4_fold`:
- * Places exactly 1 CQ per A5 page (`Page 1: Header + CQ 1`, `Page 2: CQ 2`, ..., `Page 8: CQ 8`)
- * so there are ZERO blank pages and ZERO "রাফ কাজের জন্য" pages.
+ * Universal fixed-count 1-CQ-per-page saddle-stitch packer for `a4_fold`:
+ * - 8 CQs -> exact 8 pages (2 A4 sheets: 8|1, 2|7, 6|3, 4|5), 0 blank pages
+ * - 4 CQs -> exact 4 pages (1 A4 sheet: 4|1, 2|3), 0 blank pages
  */
 export function packEightCqOnePerPage(
   blocks: BookletBlock[]
 ): BookletPage[] | null {
   const questionBlocks = blocks.filter((b) => b.kind === "question");
   if (
-    questionBlocks.length !== 8 ||
+    (questionBlocks.length !== 8 && questionBlocks.length !== 4) ||
     !questionBlocks.every((b) => b.question.question_type === "CQ")
   ) {
     return null;
@@ -815,7 +815,7 @@ export function packEightCqOnePerPage(
     pages[pages.length - 1].blocks.push(...pendingPrefix);
   }
 
-  return pages.length === 8 ? pages : null;
+  return pages.length === questionBlocks.length ? pages : null;
 }
 
 /**

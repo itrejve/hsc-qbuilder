@@ -1,12 +1,18 @@
 import { formatChemAndSubscripts } from "@/lib/content/normalize";
 import type {
+  BiologySchematicDiagram,
+  CoordinateGraphDiagram,
   ElectrolysisCellDiagram,
+  FlowchartDiagram,
   GalvanicCellDiagram,
   GasContainerDiagram,
   LogicCircuitDiagram,
   OrganicReactionDiagram,
+  PhysicsCircuitDiagram,
+  PhysicsOpticsMechanicsDiagram,
   QuestionDiagram,
   TitrationSetupDiagram,
+  VennDiagram,
 } from "@/lib/types/diagram";
 
 function escXml(raw: string): string {
@@ -357,23 +363,283 @@ function renderLogicCircuitFallbackSvg(d: LogicCircuitDiagram): {
   width: number;
   height: number;
 } {
-  const width = 440;
-  const height = 160;
-  const title = cleanLabel(d.title || "লজিক সার্কিট");
-  const desc = `ইনপুট: ${d.inputs.join(", ")} → আউটপুট: ${d.output_label || "Y"}`;
+  const width = 460;
+  const height = Math.max(170, 56 + d.inputs.length * 36);
+  const title = cleanLabel(d.title || "লজিক গেট সার্কিট");
+  const inputNodes = d.inputs.map((inp, idx) => {
+    const y = 60 + idx * 34;
+    return `
+      <text x="26" y="${y + 4}" font-size="13" font-weight="700" fill="#0F172A">${escXml(inp)}</text>
+      <line x1="46" y1="${y}" x2="140" y2="${y}" stroke="#0F172A" stroke-width="2"/>
+    `;
+  });
+  const midY = 60 + ((d.inputs.length - 1) * 34) / 2;
+  const gateText = d.gates.map((g) => g.gate).slice(0, 3).join(" → ");
+  const outLabel = cleanLabel(d.output_label || "Y");
+  const expr = d.expression ? cleanLabel(d.expression) : "";
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
-    <rect width="${width}" height="${height}" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5"/>
-    <text x="${width / 2}" y="32" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
-    <text x="${width / 2}" y="86" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1E293B">${escXml(desc)}</text>
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${width / 2}" y="24" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    ${inputNodes.join("")}
+    <rect x="140" y="${Math.max(42, midY - 26)}" width="160" height="52" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.2"/>
+    <text x="220" y="${midY + 5}" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A">${escXml(gateText)}</text>
+    <line x1="300" y1="${midY}" x2="390" y2="${midY}" stroke="#0F172A" stroke-width="2"/>
+    <text x="400" y="${midY + 5}" font-size="13.5" font-weight="700" fill="#065F46">${escXml(outLabel)}</text>
+    ${expr ? `<text x="${width / 2}" y="${height - 14}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">${escXml(expr)}</text>` : ""}
+  </svg>`;
+  return { svg, width, height };
+}
+
+function renderPhysicsCircuitSvg(d: PhysicsCircuitDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 460;
+  const height = 220;
+  const title = cleanLabel(d.title || "বৈদ্যুতিক সার্কিট");
+  const battery = cleanLabel(d.battery_label || "E");
+  const resistors = d.resistors.map(cleanLabel);
+
+  const resistorBoxes =
+    d.configuration === "parallel"
+      ? resistors.slice(0, 3).map((r, i) => {
+          const y = 62 + i * 38;
+          return `
+            <line x1="120" y1="${y}" x2="180" y2="${y}" stroke="#0F172A" stroke-width="2"/>
+            <rect x="180" y="${y - 11}" width="100" height="22" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+            <text x="230" y="${y + 4}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(r)}</text>
+            <line x1="280" y1="${y}" x2="340" y2="${y}" stroke="#0F172A" stroke-width="2"/>
+          `;
+        })
+      : resistors.slice(0, 3).map((r, i) => {
+          const x = 96 + i * 102;
+          return `
+            <rect x="${x}" y="58" width="76" height="24" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+            <text x="${x + 38}" y="74" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(r)}</text>
+          `;
+        });
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${width / 2}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    <!-- Main circuit loop -->
+    <rect x="70" y="70" width="320" height="114" fill="none" stroke="#0F172A" stroke-width="2"/>
+    ${d.configuration === "parallel" ? `<line x1="120" y1="62" x2="120" y2="${62 + (Math.min(3, resistors.length) - 1) * 38}" stroke="#0F172A" stroke-width="2"/><line x1="340" y1="62" x2="340" y2="${62 + (Math.min(3, resistors.length) - 1) * 38}" stroke="#0F172A" stroke-width="2"/>` : ""}
+    ${resistorBoxes.join("")}
+    <!-- Battery at bottom -->
+    <rect x="206" y="172" width="48" height="24" fill="#FFFFFF"/>
+    <line x1="220" y1="168" x2="220" y2="200" stroke="#0F172A" stroke-width="2.5"/>
+    <line x1="234" y1="176" x2="234" y2="192" stroke="#0F172A" stroke-width="3.5"/>
+    <text x="230" y="213" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(battery)}</text>
+    ${d.ammeter ? `<circle cx="70" cy="126" r="14" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/><text x="70" y="131" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">A</text>` : ""}
+    ${d.voltmeter ? `<circle cx="390" cy="126" r="14" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/><text x="390" y="131" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">V</text>` : ""}
+  </svg>`;
+
+  return { svg, width, height };
+}
+
+function renderPhysicsOpticsMechanicsSvg(d: PhysicsOpticsMechanicsDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 460;
+  const height = 210;
+  const title = cleanLabel(d.title || "পদার্থবিজ্ঞান চিত্র");
+  const angle = cleanLabel(d.angle_deg || "θ");
+  const labels = d.labels.map(cleanLabel).slice(0, 4);
+
+  let body = "";
+  if (d.subtype === "inclined_plane") {
+    body = `
+      <polygon points="90,176 370,176 370,66" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.2"/>
+      <rect x="215" y="100" width="46" height="28" transform="rotate(-21 238 114)" fill="#E2E8F0" stroke="#0F172A" stroke-width="2"/>
+      <text x="136" y="168" font-size="12" font-weight="700" fill="#0F172A">${escXml(angle)}</text>
+    `;
+  } else if (d.subtype === "pendulum") {
+    body = `
+      <line x1="160" y1="42" x2="300" y2="42" stroke="#0F172A" stroke-width="3"/>
+      <line x1="230" y1="42" x2="230" y2="162" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <line x1="230" y1="42" x2="292" y2="148" stroke="#0F172A" stroke-width="2"/>
+      <circle cx="292" cy="156" r="14" fill="#CBD5E1" stroke="#0F172A" stroke-width="2"/>
+      <text x="248" y="92" font-size="12" font-weight="700" fill="#0F172A">${escXml(angle)}</text>
+    `;
+  } else if (d.subtype === "prism") {
+    body = `
+      <polygon points="230,48 150,176 310,176" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.2"/>
+      <line x1="78" y1="138" x2="188" y2="115" stroke="#0284C7" stroke-width="2"/>
+      <line x1="188" y1="115" x2="272" y2="115" stroke="#0284C7" stroke-width="2"/>
+      <line x1="272" y1="115" x2="380" y2="152" stroke="#0284C7" stroke-width="2"/>
+      <text x="230" y="78" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">A = ${escXml(angle)}</text>
+    `;
+  } else if (d.subtype === "lens" || d.subtype === "mirror") {
+    body = `
+      <line x1="50" y1="118" x2="410" y2="118" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4,3"/>
+      <path d="M230 50 Q254 118 230 186 Q206 118 230 50 Z" fill="#E0F2FE" stroke="#0F172A" stroke-width="2"/>
+      <line x1="125" y1="118" x2="125" y2="76" stroke="#0F172A" stroke-width="2.4"/>
+      <line x1="125" y1="76" x2="230" y2="76" stroke="#0284C7" stroke-width="1.8"/>
+      <line x1="230" y1="76" x2="355" y2="152" stroke="#0284C7" stroke-width="1.8"/>
+    `;
+  } else {
+    body = `
+      <line x1="70" y1="170" x2="390" y2="170" stroke="#0F172A" stroke-width="2"/>
+      <line x1="70" y1="170" x2="70" y2="52" stroke="#0F172A" stroke-width="2"/>
+      <path d="M70 170 Q220 30 370 170" fill="none" stroke="#0284C7" stroke-width="2.4"/>
+      <text x="115" y="156" font-size="12" font-weight="700" fill="#0F172A">${escXml(angle)}</text>
+    `;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${width / 2}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    ${body}
+    ${labels.length > 0 ? `<text x="${width / 2}" y="198" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">${escXml(labels.join("  •  "))}</text>` : ""}
+  </svg>`;
+  return { svg, width, height };
+}
+
+function renderCoordinateGraphSvg(d: CoordinateGraphDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 440;
+  const height = 220;
+  const title = cleanLabel(d.title || "লেখচিত্র");
+  const xLabel = cleanLabel(d.x_label || "x");
+  const yLabel = cleanLabel(d.y_label || "y");
+  const notes = d.annotations.map(cleanLabel).slice(0, 3).join("  •  ");
+
+  let curve = `<line x1="88" y1="168" x2="364" y2="62" stroke="#0F172A" stroke-width="2.4"/>`;
+  if (d.curve_type === "parabola") {
+    curve = `<path d="M110 166 Q230 34 350 166" fill="none" stroke="#0F172A" stroke-width="2.4"/>`;
+  } else if (d.curve_type === "circle") {
+    curve = `<circle cx="230" cy="115" r="54" fill="none" stroke="#0F172A" stroke-width="2.4"/>`;
+  } else if (d.curve_type === "ellipse") {
+    curve = `<ellipse cx="230" cy="115" rx="92" ry="48" fill="none" stroke="#0F172A" stroke-width="2.4"/>`;
+  } else if (d.curve_type === "hyperbola") {
+    curve = `<path d="M104 60 Q180 115 104 170 M356 60 Q280 115 356 170" fill="none" stroke="#0F172A" stroke-width="2.4"/>`;
+  } else if (d.curve_type === "sine") {
+    curve = `<path d="M84 118 Q130 48 176 118 T268 118 T360 118" fill="none" stroke="#0F172A" stroke-width="2.4"/>`;
+  } else if (d.curve_type === "enthalpy" || d.curve_type === "enzyme") {
+    curve = `<path d="M90 144 L145 144 Q225 40 295 162 L365 162" fill="none" stroke="#0F172A" stroke-width="2.4"/>`;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${width / 2}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    <line x1="76" y1="176" x2="390" y2="176" stroke="#0F172A" stroke-width="2"/>
+    <line x1="76" y1="176" x2="76" y2="42" stroke="#0F172A" stroke-width="2"/>
+    <text x="394" y="180" font-size="12" font-weight="700" fill="#0F172A">${escXml(xLabel)}</text>
+    <text x="68" y="38" text-anchor="end" font-size="12" font-weight="700" fill="#0F172A">${escXml(yLabel)}</text>
+    ${curve}
+    ${notes ? `<text x="${width / 2}" y="204" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">${escXml(notes)}</text>` : ""}
+  </svg>`;
+  return { svg, width, height };
+}
+
+function renderFlowchartSvg(d: FlowchartDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 440;
+  const stepH = 54;
+  const height = Math.max(180, 44 + d.nodes.length * stepH);
+  const title = cleanLabel(d.title || "ফ্লোচার্ট");
+  const cx = width / 2;
+
+  const shapes = d.nodes.map((n, idx) => {
+    const cy = 54 + idx * stepH;
+    const label = cleanLabel(n.text);
+    const arrow =
+      idx < d.nodes.length - 1
+        ? `<line x1="${cx}" y1="${cy + 18}" x2="${cx}" y2="${cy + stepH - 18}" stroke="#0F172A" stroke-width="1.8"/><polygon points="${cx - 4},${cy + stepH - 22} ${cx + 4},${cy + stepH - 22} ${cx},${cy + stepH - 16}" fill="#0F172A"/>`
+        : "";
+
+    let shapeSvg = `<rect x="${cx - 96}" y="${cy - 17}" width="192" height="34" rx="4" fill="#F8FAFC" stroke="#0F172A" stroke-width="2"/>`;
+    if (n.shape === "oval") {
+      shapeSvg = `<rect x="${cx - 72}" y="${cy - 17}" width="144" height="34" rx="17" fill="#ECFDF5" stroke="#0F172A" stroke-width="2"/>`;
+    } else if (n.shape === "parallelogram") {
+      shapeSvg = `<polygon points="${cx - 88},${cy - 17} ${cx + 104},${cy - 17} ${cx + 88},${cy + 17} ${cx - 104},${cy + 17}" fill="#F0F9FF" stroke="#0F172A" stroke-width="2"/>`;
+    } else if (n.shape === "diamond") {
+      shapeSvg = `<polygon points="${cx},${cy - 20} ${cx + 92},${cy} ${cx},${cy + 20} ${cx - 92},${cy}" fill="#FEF3C7" stroke="#0F172A" stroke-width="2"/>`;
+    }
+
+    return `${shapeSvg}<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(label)}</text>${arrow}`;
+  });
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${cx}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    ${shapes.join("")}
+  </svg>`;
+  return { svg, width, height };
+}
+
+function renderVennDiagramSvg(d: VennDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 440;
+  const height = 200;
+  const title = cleanLabel(d.title || "ভেনচিত্র");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${width / 2}" y="22" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    <rect x="44" y="34" width="352" height="150" fill="#F8FAFC" stroke="#0F172A" stroke-width="2"/>
+    <text x="56" y="52" font-size="12" font-weight="700" fill="#0F172A">${escXml(cleanLabel(d.universal_label || "U"))}</text>
+    <circle cx="182" cy="112" r="56" fill="#E0F2FE" fill-opacity="0.55" stroke="#0F172A" stroke-width="2"/>
+    <circle cx="258" cy="112" r="56" fill="#DCFCE7" fill-opacity="0.55" stroke="#0F172A" stroke-width="2"/>
+    <text x="150" y="96" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F172A">${escXml(cleanLabel(d.left_label))}</text>
+    <text x="290" y="96" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F172A">${escXml(cleanLabel(d.right_label))}</text>
+    ${d.left_value ? `<text x="150" y="122" text-anchor="middle" font-size="12" font-weight="600" fill="#1E293B">${escXml(cleanLabel(d.left_value))}</text>` : ""}
+    ${d.intersection_value ? `<text x="220" y="116" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">${escXml(cleanLabel(d.intersection_value))}</text>` : ""}
+    ${d.right_value ? `<text x="290" y="122" text-anchor="middle" font-size="12" font-weight="600" fill="#1E293B">${escXml(cleanLabel(d.right_value))}</text>` : ""}
+  </svg>`;
+  return { svg, width, height };
+}
+
+function renderBiologySchematicSvg(d: BiologySchematicDiagram): {
+  svg: string;
+  width: number;
+  height: number;
+} {
+  const width = 460;
+  const height = 160;
+  const title = cleanLabel(d.title || "জীববিজ্ঞান প্রবাহচিত্র");
+  const count = d.steps.length;
+  const boxW = Math.min(96, Math.floor((width - 40 - (count - 1) * 20) / count));
+  const startX = Math.round((width - (count * boxW + (count - 1) * 20)) / 2);
+
+  const boxes = d.steps.map((st, idx) => {
+    const x = startX + idx * (boxW + 20);
+    const arrow =
+      idx < count - 1
+        ? `<line x1="${x + boxW}" y1="92" x2="${x + boxW + 18}" y2="92" stroke="#0F172A" stroke-width="2"/><polygon points="${x + boxW + 13},88 ${x + boxW + 19},92 ${x + boxW + 13},96" fill="#0F172A"/>`
+        : "";
+    return `
+      <rect x="${x}" y="68" width="${boxW}" height="48" rx="8" fill="#F0FDF4" stroke="#0F172A" stroke-width="2"/>
+      <text x="${x + boxW / 2}" y="96" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${escXml(cleanLabel(st))}</text>
+      ${arrow}
+    `;
+  });
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" style="font-family:${SVG_FONT}">
+    <rect width="${width}" height="${height}" fill="#FFFFFF"/>
+    <text x="${width / 2}" y="26" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">${escXml(title)}</text>
+    ${boxes.join("")}
   </svg>`;
   return { svg, width, height };
 }
 
 /**
- * Pure TypeScript, DOM-independent vector SVG generator for Chemistry Apparatus
- * (`gas_container`, `titration_setup`, `electrolysis_cell`, `galvanic_cell`) and `logic_circuit`.
- * Guarantees crisp white-background, high-contrast black-outline diagrams in `.docx` exports
- * even when the DOM SVG is not mounted (e.g. Booklet mode or headless verification).
+ * Pure TypeScript, DOM-independent vector SVG generator for ALL HSC subjects:
+ * Chemistry apparatus, Physics circuits/optics/mechanics, Coordinate graphs,
+ * ICT logic circuits & flowcharts, Math Venn diagrams, and Biology schematics.
  */
 export function renderApparatusSvgString(
   diagram: QuestionDiagram
@@ -389,6 +655,18 @@ export function renderApparatusSvgString(
       return renderGalvanicCellSvg(diagram);
     case "logic_circuit":
       return renderLogicCircuitFallbackSvg(diagram);
+    case "physics_circuit":
+      return renderPhysicsCircuitSvg(diagram);
+    case "physics_optics_mechanics":
+      return renderPhysicsOpticsMechanicsSvg(diagram);
+    case "coordinate_graph":
+      return renderCoordinateGraphSvg(diagram);
+    case "flowchart":
+      return renderFlowchartSvg(diagram);
+    case "venn_diagram":
+      return renderVennDiagramSvg(diagram);
+    case "biology_schematic":
+      return renderBiologySchematicSvg(diagram);
     default:
       return null;
   }

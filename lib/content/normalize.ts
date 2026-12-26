@@ -3,7 +3,7 @@ import "katex/contrib/mhchem";
 
 const BENGALI_CHAR_REGEX = /[\u0980-\u09FF]/;
 
-// 1. Known erroneous Arabic/Urdu transliterations & spelling standardization
+// 1. Known erroneous Arabic/Urdu transliterations & HSC terminology spelling standardization
 const ARABIC_WORD_FIXES: ReadonlyArray<readonly [RegExp, string]> = [
   [/اسائنمنٹ/g, "অ্যাসাইনমেন্ট"],
   [/اسائمنٹ/g, "অ্যাসাইনমেন্ট"],
@@ -13,6 +13,10 @@ const ARABIC_WORD_FIXES: ReadonlyArray<readonly [RegExp, string]> = [
   [/فنکشن/g, "ফাংশন"],
   [/آؤٹ\s*پٹ/g, "আউটপুট"],
   [/ব্যুরেট/g, "বুরেট"],
+  [/ক্যাথড/g, "ক্যাথোড"],
+  [/অ্যানড/g, "অ্যানোড"],
+  [/এমিটার/g, "অ্যামিটার"],
+  [/ভোল্টমিটাৰ/g, "ভোল্টমিটার"],
 ];
 
 const CYRILLIC_TO_ASCII: Readonly<Record<string, string>> = {
