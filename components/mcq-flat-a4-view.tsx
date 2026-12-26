@@ -399,13 +399,20 @@ export function McqFlatA4View({
                   width: `${BOARD_LAYOUT_CONFIG.mcq.widthMm}mm`,
                   minHeight: `${BOARD_LAYOUT_CONFIG.mcq.heightMm}mm`,
                   padding: `${BOARD_LAYOUT_CONFIG.mcq.marginMm}mm`,
-                  fontSize: `${BOARD_LAYOUT_CONFIG.mcq.fontSizePt}pt`,
-                  lineHeight: 1.42,
+                  fontSize: `${
+                    Math.max(page.leftFillPercent, page.rightFillPercent) >= 92
+                      ? BOARD_LAYOUT_CONFIG.mcq.fontSizePt - 0.35
+                      : BOARD_LAYOUT_CONFIG.mcq.fontSizePt
+                  }pt`,
+                  lineHeight:
+                    Math.max(page.leftFillPercent, page.rightFillPercent) >= 92
+                      ? 1.28
+                      : 1.36,
                 }}
               >
-                {/* Page 1 Full-Width Authentic HSC Board MCQ Header (Page 2 has NO header) */}
+                {/* Page 1 Full-Width Compact HSC Board MCQ Header (Page 2 has NO header) */}
                 {page.pageNumber === 1 && (
-                  <header className="mb-2.5 border-b border-black pb-1.5">
+                  <header className="mb-1.5 border-b border-black pb-1">
                     {(questionSet.institute_name || yearStr) && (
                       <div className="mb-1 flex items-center justify-between text-[0.92em] font-bold text-black">
                         <span>{questionSet.institute_name || ""}</span>
@@ -487,7 +494,7 @@ export function McqFlatA4View({
 
                 {/* Balanced 2-Column Body with Subtle Vertical Hairline Divider */}
                 <div className="grid flex-1 grid-cols-2 gap-0">
-                  <div className="space-y-2 border-r border-slate-300 pr-3">
+                  <div className="space-y-1.5 border-r border-slate-300 pr-2.5">
                     {page.leftColumn.map((blk) => (
                       <McqColumnBlock
                         key={blk.id}
@@ -497,7 +504,7 @@ export function McqFlatA4View({
                       />
                     ))}
                   </div>
-                  <div className="space-y-2 pl-3">
+                  <div className="space-y-1.5 pl-2.5">
                     {page.rightColumn.map((blk) => (
                       <McqColumnBlock
                         key={blk.id}

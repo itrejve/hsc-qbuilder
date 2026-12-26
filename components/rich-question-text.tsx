@@ -53,6 +53,9 @@ export function renderKatexSafe(expr: string, displayMode: boolean): string {
  */
 function renderPlainWithSubSup(text: string, keyPrefix: string): ReactNode {
   const normalized = text
+    .replace(/\\(?:text|mathrm|ce)\{([^{}]+)\}/g, "$1")
+    .replace(/\btext\s*\{\s*([A-Za-z0-9/\s°-]+?)\s*\}/g, "$1")
+    .replace(/\btext\s+(mol|atm|mL|L|g|kg|Pa|kJ|m\/s|s|K|M|N)\b/g, "$1")
     .replace(/E\^\{?0\}?_\{?cell\}?/g, "E°_{cell}")
     .replace(/\bE°cell\b/g, "E°_{cell}")
     .replace(/\bE_cell\b/g, "E_{cell}");

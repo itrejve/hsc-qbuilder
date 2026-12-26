@@ -84,8 +84,26 @@ export function parsePolynomialQuestion(
 }
 
 /**
+ * Estimates rendered visual character length by stripping raw LaTeX/mhchem syntax
+ * (`$`, `\text{...}`, `\ce{...}`, `\times`, braces) so formula-heavy MCQs are not
+ * overestimated in height or forced out of 2x2 option grids.
+ */
+function visualTextLength(raw?: string | null): number {
+  if (!raw) return 0;
+  const cleaned = raw
+    .replace(/\\(?:text|mathrm|ce)\{([^{}]*)\}/g, "$1")
+    .replace(/\\(?:times|cdot|to|rightarrow|rightleftharpoons|leq|geq|neq|approx)/g, "×")
+    .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2")
+    .replace(/\\[a-zA-Z]+/g, "")
+    .replace(/[$^{}]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.length;
+}
+
+/**
  * Smart MCQ option grid decision:
- * - Returns `true` (2x2 grid) when all 4 options are compact (short numbers, `i ও ii`, single words, short formulas).
+ * - Returns `true` (2x2 grid) when all 4 options are compact visually (short numbers, `i ও ii`, single words, short formulas).
  * - Returns `false` (1x4 vertical list) when any option is a full sentence, long chemical equation, or wide expression.
  */
 export function shouldUse2x2OptionGrid(
@@ -96,8 +114,9 @@ export function shouldUse2x2OptionGrid(
     const t = opt.text.trim();
     if (!t) return true;
     if (t.includes("\n")) return false;
-    if (t.length > 26) return false;
-    if (/[→⇌]/.test(t) && t.length > 18) return false;
+    const visLen = visualTextLength(t);
+    if (visLen > 24) return false;
+    if (/[→⇌]/.test(t) && visLen > 18) return false;
     return true;
   });
 }
@@ -176,13 +195,15 @@ function estimateSingleQuestionWeight(
   includeAnswers: boolean,
   includeStimulus: boolean
 ): number {
-  const linesOf = (s?: string | null, charsPerLine = 38) =>
-    !s || !s.trim() ? 0 : Math.max(1, Math.ceil(s.trim().length / charsPerLine));
+  const linesOf = (s?: string | null, charsPerLine = 40) => {
+    const len = visualTextLength(s);
+    return len === 0 ? 0 : Math.max(1, Math.ceil(len / charsPerLine));
+  };
 
-  let w = 0.6; // top/bottom spacing
+  let w = 0.55; // compact top/bottom spacing
 
   if (includeStimulus && q.stimulus_text?.trim()) {
-    w += 0.8 + linesOf(q.stimulus_text, 36);
+    w += 0.7 + linesOf(q.stimulus_text, 38);
   }
   if (includeStimulus && q.stimulus_meta?.diagram) {
     const diag = parseDiagramSafe(q.stimulus_meta.diagram);
@@ -192,42 +213,42 @@ function estimateSingleQuestionWeight(
         diag.type === "truth_table" ||
         diag.type === "match_table"
       ) {
-        w += 1.8 + diag.rows.length * 1.15;
+        w += 1.5 + diag.rows.length * 1.05;
       } else {
-        w += 6.2;
+        w += 5.4;
       }
     }
   }
   if (includeStimulus && Array.isArray(q.prompt_data?.code_blocks)) {
     for (const cb of q.prompt_data.code_blocks) {
       if (cb?.code) {
-        w += 1.2 + cb.code.split(/\r?\n/).length * 0.95;
+        w += 1.0 + cb.code.split(/\r?\n/).length * 0.9;
       }
     }
   }
 
   const poly = parsePolynomialQuestion(q.prompt_data?.question);
   if (poly) {
-    w += linesOf(poly.intro, 36) + 0.3;
+    w += linesOf(poly.intro, 38) + 0.25;
     for (const st of poly.statements) {
-      w += linesOf(st.text, 34);
+      w += linesOf(st.text, 36);
     }
-    if (poly.closing) w += 1.0;
+    if (poly.closing) w += 0.9;
   } else {
-    w += Math.max(1, linesOf(q.prompt_data?.question, 36));
+    w += Math.max(1, linesOf(q.prompt_data?.question, 38));
   }
 
   const opts = Array.isArray(q.prompt_data?.options) ? q.prompt_data.options : [];
   if (opts.length > 0) {
     if (shouldUse2x2OptionGrid(opts)) {
-      w += 2.0;
+      w += 1.9;
     } else {
-      w += opts.reduce((acc, o) => acc + Math.max(1, linesOf(o.text, 34)) + 0.15, 0);
+      w += opts.reduce((acc, o) => acc + Math.max(1, linesOf(o.text, 36)) + 0.12, 0);
     }
   }
 
   if (includeAnswers && q.answer_data?.correct_key) {
-    w += 1.2 + linesOf(q.answer_data.explanation, 36);
+    w += 1.2 + linesOf(q.answer_data.explanation, 38);
   }
 
   return w;
@@ -237,13 +258,15 @@ export function estimateMcqBlockWeight(
   block: McqBoardBlock,
   includeAnswers: boolean
 ): number {
-  const linesOf = (s?: string | null, charsPerLine = 36) =>
-    !s || !s.trim() ? 0 : Math.max(1, Math.ceil(s.trim().length / charsPerLine));
+  const linesOf = (s?: string | null, charsPerLine = 38) => {
+    const len = visualTextLength(s);
+    return len === 0 ? 0 : Math.max(1, Math.ceil(len / charsPerLine));
+  };
 
   if (block.kind === "shared_group") {
-    let w = 1.4 + linesOf(block.groupLabel, 36);
+    let w = 1.1 + linesOf(block.groupLabel, 38);
     if (block.stimulusText.trim()) {
-      w += 0.7 + linesOf(block.stimulusText, 36);
+      w += 0.6 + linesOf(block.stimulusText, 38);
     }
     if (block.rawDiagram) {
       const diag = parseDiagramSafe(block.rawDiagram);
@@ -253,9 +276,9 @@ export function estimateMcqBlockWeight(
           diag.type === "truth_table" ||
           diag.type === "match_table"
         ) {
-          w += 1.8 + diag.rows.length * 1.15;
+          w += 1.5 + diag.rows.length * 1.05;
         } else {
-          w += 6.2;
+          w += 5.4;
         }
       }
     }
@@ -360,10 +383,11 @@ export function paginateMcqBoard2Page(
   const weights = blocks.map((b) => estimateMcqBlockWeight(b, includeAnswers));
   const totalWeight = weights.reduce((a, b) => a + b, 0);
 
-  // Visual height budget per column (in line-units at ~8.8pt-9.2pt compact board typography):
-  // Page 1 has full-width board header (~32% of A4 height) -> ~36 units per col (~72 total)
+  // Visual height budget per column (in line-units at ~8.8pt compact board typography):
+  // Page 1 has compact full-width board header (~22% of A4 height) -> ~43 units per col (~86 total)
   // Page 2+ has NO header -> ~52 units per col (~104 total)
-  const PAGE1_COL_CAP = 36;
+  // Natural ratio: 86 / (86 + 104) = 45.3% on Page 1 (~11-12 MCQs), 54.7% on Page 2 (~13-14 MCQs).
+  const PAGE1_COL_CAP = 43;
   const PAGE_NEXT_COL_CAP = 52;
   const PAGE1_TOTAL_CAP = PAGE1_COL_CAP * 2;
   const PAGE_NEXT_TOTAL_CAP = PAGE_NEXT_COL_CAP * 2;
@@ -377,21 +401,24 @@ export function paginateMcqBoard2Page(
     pageBlockGroups.push({ blocks, weights });
   } else if (!includeAnswers && questions.length <= 25) {
     // Authentic HSC Board 25-MCQ 1-Sheet Double-Sided Mode: EXACTLY 2 A4 Portrait pages!
-    // Page 1 gets ~42–44% of total weight (leaving room for full-width board header),
-    // Page 2 gets ~56–58% of total weight (no header, full 2-column height).
-    const targetP1Weight = Math.min(
-      PAGE1_TOTAL_CAP * 0.94,
-      totalWeight * BOARD_LAYOUT_CONFIG.mcq.page1CapacityRatio
-    );
+    // Choose the block boundary that best equalizes Page 1 fill-% and Page 2 fill-%
+    // (never capping Page 1 early and dumping 18 MCQs onto Page 2!).
     let splitIdx = 1;
-    let bestErr = Number.POSITIVE_INFINITY;
+    let bestScore = Number.POSITIVE_INFINITY;
     let acc = 0;
 
     for (let i = 1; i < blocks.length; i++) {
       acc += weights[i - 1];
-      const err = Math.abs(acc - targetP1Weight);
-      if (err < bestErr) {
-        bestErr = err;
+      const rem = totalWeight - acc;
+      const p1Ratio = acc / PAGE1_TOTAL_CAP;
+      const p2Ratio = rem / PAGE_NEXT_TOTAL_CAP;
+      // Minimize fill-% difference between Page 1 & Page 2 + mild target-ratio guidance
+      const targetRatio = BOARD_LAYOUT_CONFIG.mcq.page1CapacityRatio;
+      const shareErr = Math.abs(acc / totalWeight - targetRatio);
+      const balanceErr = Math.abs(p1Ratio - p2Ratio);
+      const score = balanceErr + shareErr * 0.5;
+      if (score < bestScore) {
+        bestScore = score;
         splitIdx = i;
       }
     }

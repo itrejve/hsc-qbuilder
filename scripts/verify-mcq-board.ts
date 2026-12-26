@@ -243,11 +243,58 @@ async function runMcqBoardVerification() {
     25,
     "All 25 MCQs must be accounted for across Page 1 and Page 2"
   );
+  assert.ok(
+    pages[0].totalQuestions >= 10 && pages[0].totalQuestions <= 13,
+    `Page 1 must hold 10–13 balanced MCQs (never 7!), got ${pages[0].totalQuestions}`
+  );
+  assert.ok(
+    pages[1].totalQuestions >= 12 && pages[1].totalQuestions <= 15,
+    `Page 2 must hold 12–15 balanced MCQs (never 18!), got ${pages[1].totalQuestions}`
+  );
   for (const p of pages) {
+    const leftCount = p.leftColumn.reduce(
+      (s, b) => s + (b.kind === "shared_group" ? b.items.length : 1),
+      0
+    );
+    const rightCount = p.rightColumn.reduce(
+      (s, b) => s + (b.kind === "shared_group" ? b.items.length : 1),
+      0
+    );
     console.log(
-      `  Page ${p.pageNumber}: Q${p.firstQuestionNumber}–Q${p.lastQuestionNumber} (${p.totalQuestions} MCQs) | Left Fill: ${p.leftFillPercent}% | Right Fill: ${p.rightFillPercent}%`
+      `  Page ${p.pageNumber}: Q${p.firstQuestionNumber}–Q${p.lastQuestionNumber} (${p.totalQuestions} MCQs: Left ${leftCount} / Right ${rightCount}) | Left Fill: ${p.leftFillPercent}% | Right Fill: ${p.rightFillPercent}%`
     );
   }
+
+  // 2b. Heavy LaTeX 25-MCQ fixture (with raw $\text{mol L}^{-1}$ options & shared group at Q8–Q9):
+  // Proves Page 1 still holds 11–13 MCQs (NEVER 7/18 split!) and 2x2 grid is preserved for short LaTeX formulas
+  const heavyLatex25 = realistic25Mcqs.map((q, idx) =>
+    idx === 17
+      ? {
+          ...q,
+          prompt_data: {
+            ...q.prompt_data,
+            question: "25°C তাপমাত্রায় $0.1\\,\\text{mol L}^{-1}$ এবং $1\\,\\text{atm}$ চাপে গ্যাসের বেগ $\\text{m/s}$ এককে কত?",
+            options: [
+              { key: "ক" as const, text: "$4.2 \\times 10^{-3}\\,\\text{mol L}^{-1}$" },
+              { key: "খ" as const, text: "$2.1 \\times 10^{-3}\\,\\text{mol L}^{-1}$" },
+              { key: "গ" as const, text: "$1.0 \\times 10^{-3}\\,\\text{mol L}^{-1}$" },
+              { key: "ঘ" as const, text: "$8.4 \\times 10^{-3}\\,\\text{mol L}^{-1}$" },
+            ],
+          },
+        }
+      : q
+  );
+  assert.equal(
+    shouldUse2x2OptionGrid(heavyLatex25[17].prompt_data.options!),
+    true,
+    "Short rendered LaTeX formula options must stay in 2x2 grid"
+  );
+  const heavyRes = paginateMcqBoard2Page(heavyLatex25, { includeAnswers: false });
+  assert.equal(heavyRes.pages.length, 2);
+  assert.ok(
+    heavyRes.pages[0].totalQuestions >= 10 && heavyRes.pages[0].totalQuestions <= 13,
+    `Heavy LaTeX 25-MCQ Page 1 must hold 10–13 MCQs, got ${heavyRes.pages[0].totalQuestions}`
+  );
 
   // 3. Build Bijoy & Unicode 25-MCQ Board .docx and audit XML
   for (const fontMode of ["bijoy", "unicode"] as const) {

@@ -1088,6 +1088,8 @@ export function toPlainReadableFormula(input: string): string {
 
   // Also convert any residual unwrapped LaTeX commands outside $...$ (e.g. \alpha, \leq, \in, \mathbb{R}, \cos)
   const plainFormatted = convertLatexCommandsToUnicode(converted)
+    .replace(/\btext\s*\{\s*([A-Za-z0-9/\s°-]+?)\s*\}/g, "$1")
+    .replace(/\btext\s+(mol|atm|mL|L|g|kg|Pa|kJ|m\/s|s|K|M|N)\b/g, "$1")
     .replace(
       /\b([A-Za-z])_\{?(\d+)\}?\b/g,
       (_m, letter: string, digits: string) => `${letter}${toSubscript(digits)}`
