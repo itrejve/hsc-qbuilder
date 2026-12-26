@@ -45,6 +45,67 @@ export function renderKatexSafe(expr: string, displayMode: boolean): string {
   });
 }
 
+/**
+ * Render-time raw formula cleaner (outside `$...$` and code blocks):
+ * Converts residual raw `E°_{cell}`, `E^0_{cell}`, `E_{cell}`, `E_cell`, `H_2SO_4`,
+ * `x^2`, `10^{-5}` into proper React `<sub>`/`<sup>` elements so raw underscores
+ * or braces never leak to students on older DB records.
+ */
+function renderPlainWithSubSup(text: string, keyPrefix: string): ReactNode {
+  const normalized = text
+    .replace(/E\^\{?0\}?_\{?cell\}?/g, "E°_{cell}")
+    .replace(/\bE°cell\b/g, "E°_{cell}")
+    .replace(/\bE_cell\b/g, "E_{cell}");
+
+  const tokenRegex =
+    /([A-Za-z][°]?)_\{([^}]+)\}|([A-Za-z][°]?)_([A-Za-z0-9+-]+)|\^\{([^}]+)\}|\^([0-9+-]+)/g;
+
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+
+  while ((match = tokenRegex.exec(normalized)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(
+        <Fragment key={`${keyPrefix}-t-${idx++}`}>
+          {normalized.slice(lastIndex, match.index)}
+        </Fragment>
+      );
+    }
+
+    if (match[1] && match[2]) {
+      nodes.push(
+        <Fragment key={`${keyPrefix}-s-${idx++}`}>
+          {match[1]}
+          <sub>{match[2]}</sub>
+        </Fragment>
+      );
+    } else if (match[3] && match[4]) {
+      nodes.push(
+        <Fragment key={`${keyPrefix}-s-${idx++}`}>
+          {match[3]}
+          <sub>{match[4]}</sub>
+        </Fragment>
+      );
+    } else if (match[5] || match[6]) {
+      nodes.push(
+        <sup key={`${keyPrefix}-p-${idx++}`}>{match[5] ?? match[6]}</sup>
+      );
+    }
+
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex === 0) return normalized;
+  if (lastIndex < normalized.length) {
+    nodes.push(
+      <Fragment key={`${keyPrefix}-end`}>{normalized.slice(lastIndex)}</Fragment>
+    );
+  }
+  return nodes;
+}
+
 function renderInlineSegment(segment: string, keyPrefix: string) {
   const normalized = normalizeEscapedMathDelimiters(segment);
   const parts = normalized.split(INLINE_TOKEN_REGEX);
@@ -86,7 +147,7 @@ function renderInlineSegment(segment: string, keyPrefix: string) {
       );
     }
 
-    return <Fragment key={key}>{part}</Fragment>;
+    return <Fragment key={key}>{renderPlainWithSubSup(part, key)}</Fragment>;
   });
 }
 
@@ -181,15 +242,15 @@ function renderTextBlock(blockText: string, keyPrefix: string): ReactNode[] {
       nodes.push(
         <div
           key={`${keyPrefix}-tbl-${i}`}
-          className="my-2 overflow-x-auto rounded-xl border border-slate-200 bg-white break-inside-avoid print:rounded print:border-slate-400"
+          className="my-2 overflow-x-auto bg-white break-inside-avoid"
         >
-          <table className="w-full border-collapse text-center text-xs sm:text-sm">
+          <table className="w-full border-collapse text-center text-xs">
             <thead>
-              <tr className="bg-slate-100 print:bg-slate-100">
+              <tr className="bg-white">
                 {headers.map((h, hIdx) => (
                   <th
                     key={hIdx}
-                    className="border border-slate-300 px-3 py-2 font-bold text-slate-900 print:border-slate-400 print:text-black"
+                    className="border border-black px-2 py-1 font-bold text-black"
                   >
                     {renderInlineSegment(h, `${keyPrefix}-th-${i}-${hIdx}`)}
                   </th>
@@ -198,11 +259,11 @@ function renderTextBlock(blockText: string, keyPrefix: string): ReactNode[] {
             </thead>
             <tbody>
               {bodyRows.map((row, rIdx) => (
-                <tr key={rIdx} className="even:bg-slate-50/50">
+                <tr key={rIdx} className="bg-white">
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
-                      className="border border-slate-300 px-3 py-1.5 text-slate-800 print:border-slate-400 print:text-black"
+                      className="border border-black px-2 py-1 text-black"
                     >
                       {renderInlineSegment(
                         cell,

@@ -35,6 +35,10 @@ import {
   type BookletBlock,
   type BookletPage,
 } from "@/lib/export/booklet-paginator";
+import {
+  inferDiagramFromText,
+  normalizeMeasurementPunctuation,
+} from "@/lib/export/text-to-diagram-parser";
 import { parseDiagramSafe } from "@/lib/types/diagram";
 
 interface BookletPrintViewProps {
@@ -109,48 +113,77 @@ function BookletBlockView({
   keyPrefix: string;
 }) {
   if (block.kind === "header") {
+    const rawCode = (block.subjectCode ?? "").trim().replace(/\s+/g, "");
+    const codeChars = rawCode
+      ? toBanglaDigits(rawCode).slice(0, 3).split("")
+      : [];
+    while (codeChars.length > 0 && codeChars.length < 3) {
+      codeChars.unshift("০");
+    }
+    const yearMatch = (questionSet.title ?? "").match(/20\d{2}|২০\d{2}/);
+    const yearLabel = yearMatch ? toBanglaDigits(yearMatch[0]) : "";
+
     return (
-      <div className="mb-2.5 pb-1.5 text-center">
-        <div className="relative flex items-start justify-center">
-          <div className="space-y-0.5 px-6">
-            {questionSet.institute_name && (
-              <p className="text-[0.95em] font-bold text-slate-900">
+      <div className="mb-1.5 pb-1 text-black">
+        {(questionSet.institute_name || yearLabel) && (
+          <div className="mb-0.5 flex items-center justify-between text-[0.86em] font-bold">
+            {questionSet.institute_name ? (
+              <span className="border border-black px-1.5 py-0.5 leading-tight">
                 {questionSet.institute_name}
-              </p>
+              </span>
+            ) : (
+              <span />
             )}
-            <h1 className="text-[1.15em] font-bold text-slate-950">
-              {questionSet.title || "HSC প্রশ্নপত্র"}
-            </h1>
-            <p className="text-[0.95em] font-semibold text-slate-800">
-              {[questionSet.paper_subject, questionSet.chapter_topic]
-                .filter(Boolean)
-                .join(" — ")}
-            </p>
+            <span>{yearLabel}</span>
           </div>
-          {block.subjectCode && (
-            <div className="absolute right-0 top-0 border border-slate-700 px-1.5 py-0.5 text-[0.78em] font-bold leading-tight text-slate-900">
-              বিষয় কোড: {block.subjectCode}
-            </div>
+        )}
+
+        <div className="text-center space-y-0.5">
+          <h1 className="text-[1.15em] font-bold leading-tight text-black">
+            {questionSet.title || "HSC প্রশ্নপত্র"}
+          </h1>
+          {(questionSet.paper_subject || questionSet.chapter_topic) && (
+            <p className="text-[0.98em] font-bold leading-tight text-black">
+              {questionSet.paper_subject
+                ? `${questionSet.paper_subject} (সৃজনশীল)`
+                : questionSet.chapter_topic}
+            </p>
           )}
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between py-0.5 text-[0.88em] font-semibold text-slate-900">
+        {codeChars.length === 3 && (
+          <div className="mt-0.5 flex items-center justify-end gap-1 text-[0.84em] font-bold">
+            <span>বিষয় কোড :</span>
+            <div className="flex">
+              {codeChars.map((d, i) => (
+                <span
+                  key={i}
+                  className="inline-flex h-4 w-4 items-center justify-center border border-black text-center leading-none"
+                >
+                  {d}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-1 flex items-center justify-between text-[0.86em] font-bold text-black">
           <span>
-            সময় —{" "}
+            সময়—
             {questionSet.duration_minutes
               ? `${toBanglaDigits(questionSet.duration_minutes)} মিনিট`
               : "—"}
           </span>
           <span>
-            {showAnswers ? "শিক্ষক কপি (উত্তরসহ) • " : ""}
-            পূর্ণমান —{" "}
+            {showAnswers ? "শিক্ষক কপি • " : ""}
+            পূর্ণমান—
             {questionSet.total_marks
               ? toBanglaDigits(questionSet.total_marks)
               : "—"}
           </span>
         </div>
 
-        <p className="mt-0.5 text-[0.84em] italic text-slate-800">
+        <p className="mt-0.5 text-center text-[0.8em] italic leading-snug text-black">
           [{block.boardInstruction}]
         </p>
       </div>
@@ -249,29 +282,43 @@ function BookletBlockView({
         ? allCqParts.slice(splitCount)
         : allCqParts;
   const rawStimulusDiagram = showStim ? q.stimulus_meta?.diagram : undefined;
-  const stimulusDiagram = parseDiagramSafe(rawStimulusDiagram);
+  const parsedStimulusDiagram = parseDiagramSafe(rawStimulusDiagram);
 
   const rawDedupedStimulus =
     showStim && q.stimulus_text
-      ? stripDuplicateFencedCode(
-          sanitizeText(q.stimulus_text),
-          codeBlocks.map((b) => b.code)
+      ? normalizeMeasurementPunctuation(
+          stripDuplicateFencedCode(
+            sanitizeText(q.stimulus_text),
+            codeBlocks.map((b) => b.code)
+          )
         )
       : "";
 
-  let dedupedStimulus = stimulusDiagram
-    ? rawDedupedStimulus
+  // Layer B: deterministic text-to-diagram recovery so Web Viewer matches DOCX 1:1
+  const inferredFromText =
+    showStim && !parsedStimulusDiagram
+      ? inferDiagramFromText(rawDedupedStimulus)
+      : null;
+  const resolvedDiagram =
+    parsedStimulusDiagram ?? inferredFromText?.diagram ?? null;
+  const baseStimulus = inferredFromText
+    ? inferredFromText.strippedStimulus
+    : rawDedupedStimulus;
+
+  let dedupedStimulus = resolvedDiagram
+    ? baseStimulus
         .replace(/\[চিত্র যুক্ত করুন[^\]]*\]/g, "")
         .replace(/\n{3,}/g, "\n\n")
         .trim()
-    : rawDedupedStimulus;
+    : baseStimulus;
   if (
-    stimulusDiagram &&
-    (stimulusDiagram.type === "data_table" ||
-      stimulusDiagram.type === "truth_table")
+    resolvedDiagram &&
+    (resolvedDiagram.type === "data_table" ||
+      resolvedDiagram.type === "truth_table")
   ) {
     dedupedStimulus = stripMarkdownTables(dedupedStimulus);
   }
+  const allSubQuestionsText = allCqParts.map((p) => p.text).join(" ");
 
   return (
     <div className="mb-2.5 space-y-1.5">
@@ -282,14 +329,15 @@ function BookletBlockView({
               <RichQuestionText text={dedupedStimulus} />
             </div>
           )}
-          {Boolean(rawStimulusDiagram) && (
+          {Boolean(resolvedDiagram) && (
             <div className="max-w-full overflow-hidden">
               <DiagramRenderer
-                rawDiagram={rawStimulusDiagram}
+                rawDiagram={resolvedDiagram}
                 diagramKey={`${keyPrefix}-${q.id}-stim`}
                 allowTables={allowTables}
                 showTeacherWarnings={showAnswers}
                 stimulusText={dedupedStimulus}
+                subQuestionsText={allSubQuestionsText}
               />
             </div>
           )}
@@ -354,14 +402,15 @@ function BookletBlockView({
             )}
           </div>
 
-          {Boolean(rawStimulusDiagram) && (
+          {Boolean(resolvedDiagram) && (
             <div className="max-w-full overflow-hidden">
               <DiagramRenderer
-                rawDiagram={rawStimulusDiagram}
+                rawDiagram={resolvedDiagram}
                 diagramKey={`${keyPrefix}-${q.id}-stim`}
                 allowTables={allowTables}
                 showTeacherWarnings={showAnswers}
                 stimulusText={dedupedStimulus}
+                subQuestionsText={allSubQuestionsText}
               />
             </div>
           )}
@@ -386,17 +435,17 @@ function BookletBlockView({
           )}
 
           {cqParts.length > 0 && (
-            <div className="space-y-0.5 pl-3">
+            <div className="space-y-0.5 pl-2">
               {cqParts.map((sub) => (
                 <div
                   key={sub.label}
                   className="flex items-start justify-between gap-2"
                 >
                   <div className="flex flex-1 items-start gap-1">
-                    <span className="font-bold">{sub.label})</span>
+                    <span className="font-semibold">({sub.label})</span>
                     <RichQuestionText text={sub.text} className="flex-1" />
                   </div>
-                  <span className="shrink-0 font-semibold text-slate-700">
+                  <span className="shrink-0 font-semibold text-black">
                     {toBanglaDigits(sub.marks)}
                   </span>
                 </div>
@@ -525,59 +574,80 @@ function BookletPanel({
       <div className="flex-1 overflow-hidden">
         {!page || page.isBlankFiller ? (
           <div className="h-full" />
-        ) : useTwoColBody ? (
-          <div>
-            {page.blocks
-              .filter((b) => b.kind === "header")
-              .map((blk) => (
-                <BookletBlockView
-                  key={blk.id}
-                  block={blk}
-                  questionSet={questionSet}
-                  showAnswers={showAnswers}
-                  allowTables={allowTables}
-                  keyPrefix={`p${page.pageNumber}`}
-                />
-              ))}
-            <div className="columns-2 gap-4">
-              {page.blocks
-                .filter((b) => b.kind !== "header")
-                .map((blk) => (
-                  <div key={blk.id} className="break-inside-avoid">
+        ) : (
+          <>
+            {/* Authentic HSC Board top page number on pages 2, 3, 4 (plain digit only, no dashes, none on Page 1) */}
+            {page.pageNumber > 1 && (
+              <div className="mb-0.5 text-center text-[0.95em] font-bold text-black">
+                {toBanglaDigits(page.pageNumber)}
+              </div>
+            )}
+
+            {useTwoColBody ? (
+              <div>
+                {page.blocks
+                  .filter((b) => b.kind === "header")
+                  .map((blk) => (
                     <BookletBlockView
+                      key={blk.id}
                       block={blk}
                       questionSet={questionSet}
                       showAnswers={showAnswers}
                       allowTables={allowTables}
                       keyPrefix={`p${page.pageNumber}`}
                     />
-                  </div>
-                ))}
-            </div>
-          </div>
-        ) : (
-          page.blocks.map((blk) => (
-            <BookletBlockView
-              key={blk.id}
-              block={blk}
-              questionSet={questionSet}
-              showAnswers={showAnswers}
-              allowTables={allowTables}
-              keyPrefix={`p${page.pageNumber}`}
-            />
-          ))
+                  ))}
+                <div className="columns-2 gap-4">
+                  {page.blocks
+                    .filter((b) => b.kind !== "header")
+                    .map((blk) => (
+                      <div key={blk.id} className="break-inside-avoid">
+                        <BookletBlockView
+                          block={blk}
+                          questionSet={questionSet}
+                          showAnswers={showAnswers}
+                          allowTables={allowTables}
+                          keyPrefix={`p${page.pageNumber}`}
+                        />
+                      </div>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              (() => {
+                const hasCqOnPage = page.blocks.some(
+                  (b) => b.kind === "question" && b.question.question_type === "CQ"
+                );
+                let insertedMarksColHeader = false;
+                return page.blocks.map((blk) => {
+                  const showMarksHeaderNow =
+                    hasCqOnPage &&
+                    !insertedMarksColHeader &&
+                    blk.kind !== "header" &&
+                    blk.kind !== "section_banner";
+                  if (showMarksHeaderNow) insertedMarksColHeader = true;
+                  return (
+                    <div key={blk.id}>
+                      {showMarksHeaderNow && (
+                        <div className="mb-0.5 text-right text-[0.82em] font-bold text-black">
+                          নম্বর
+                        </div>
+                      )}
+                      <BookletBlockView
+                        block={blk}
+                        questionSet={questionSet}
+                        showAnswers={showAnswers}
+                        allowTables={allowTables}
+                        keyPrefix={`p${page.pageNumber}`}
+                      />
+                    </div>
+                  );
+                });
+              })()
+            )}
+          </>
         )}
       </div>
-
-      {/* Panel Footer: clean page number only */}
-      <footer
-        className="mt-1 flex items-center justify-center pt-1 text-[0.82em] text-slate-700"
-        style={{ height: `${preset.footerHeightMm}mm` }}
-      >
-        <span className="font-semibold">
-          {page ? `— ${toBanglaDigits(page.pageNumber)} —` : ""}
-        </span>
-      </footer>
     </div>
   );
 }
@@ -658,8 +728,9 @@ export function BookletPrintView({
     let cancelled = false;
 
     async function measure() {
-      // When allowSubpartSplit is enabled, rely on exact pt estimator so split_head/split_tail match .docx 1:1
-      if (allowSubpartSplit) {
+      // Single Source of Truth: for a4_fold (Option 3: 1 sheet, 2 sides, 4|1 & 2|3) or allowSubpartSplit,
+      // ALWAYS use the shared paginator `estimated` so Web Viewer, PDF Print, and .docx match 1:1!
+      if (presetId === "a4_fold" || allowSubpartSplit) {
         if (!cancelled) setMeasuredPages(null);
         return;
       }
@@ -700,7 +771,7 @@ export function BookletPrintView({
     return () => {
       cancelled = true;
     };
-  }, [blocks, preset, showAnswers, innerTwoColMcq, density, allowSubpartSplit, allowTables]);
+  }, [blocks, preset, presetId, showAnswers, innerTwoColMcq, density, allowSubpartSplit, allowTables]);
 
   const activePages = measuredPages?.pages ?? estimated.paddedPages;
   const contentPagesCount =
@@ -765,9 +836,9 @@ export function BookletPrintView({
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-950">
             <Scissors className="h-4 w-4 text-emerald-700" aria-hidden="true" />
             <span>
-              {preset.labelBn} • মোট {toBanglaDigits(contentPagesCount)} কন্টেন্ট
-              পাতা → {toBanglaDigits(imposition.totalPages)} বুকলেট পাতা (
-              {toBanglaDigits(imposition.sheetCount)}টি কাগজ,{" "}
+              {preset.labelBn} • মোট {toBanglaDigits(imposition.totalPages)}{" "}
+              পৃষ্ঠা ({toBanglaDigits(imposition.sheetCount)}টি{" "}
+              {presetId === "a4_fold" ? "A4" : "A3"} কাগজ, এপাশ-ওপাশ{" "}
               {toBanglaDigits(imposition.spreads.length)} পিঠ)
             </span>
           </div>

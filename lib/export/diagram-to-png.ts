@@ -10,7 +10,9 @@ import {
 } from "@/lib/export/chemistry-apparatus-svg-string";
 import {
   expandMultiIsomerProducts,
+  fixTollensProducts,
   getMaskedMoleculeBoxLabel,
+  toMonochromeOpenChemSvg,
 } from "@/lib/export/text-to-diagram-parser";
 import type {
   OrganicReactionDiagram,
@@ -153,14 +155,16 @@ export async function smilesToPng(
     const mol = Molecule.fromSmiles(trimmed);
     if (!mol || mol.getAllAtoms() === 0) return null;
 
-    const svg = mol.toSVG(width, height, undefined, {
-      suppressChiralText: true,
-      suppressCIPParity: true,
-      suppressESR: true,
-      autoCrop: true,
-      autoCropMargin: 10,
-      fontWeight: "600",
-    });
+    const svg = toMonochromeOpenChemSvg(
+      mol.toSVG(width, height, undefined, {
+        suppressChiralText: true,
+        suppressCIPParity: true,
+        suppressESR: true,
+        autoCrop: true,
+        autoCropMargin: 10,
+        fontWeight: "600",
+      })
+    );
 
     return await svgStringToPng(svg, width, height, 2);
   } catch {
@@ -220,7 +224,7 @@ export async function renderOrganicReactionStepToPng(
   context?: { stimulusText?: string | null; subQuestionsText?: string | null }
 ): Promise<PngImageData | null> {
   const expandedProducts = expandMultiIsomerProducts(
-    step.products,
+    fixTollensProducts(step),
     step.reactants,
     step.arrow_top,
     step.arrow_bottom
@@ -308,30 +312,36 @@ export async function renderOrganicReactionStepToPng(
       }
 
       let drawn = false;
+      const isSimplePrecipitate =
+        mol.formula === "Ag↓" || /^\[?Ag\]?$/i.test((mol.smiles ?? "").trim());
       const repairedSmiles = repairOrganicSmiles(
         mol.smiles,
         mol.formula,
         mol.label
       );
-      try {
-        const parsed = Molecule.fromSmiles(repairedSmiles);
-        if (parsed && parsed.getAllAtoms() > 0) {
-          const svg = parsed.toSVG(molW, molH, undefined, {
-            suppressChiralText: true,
-            suppressCIPParity: true,
-            suppressESR: true,
-            autoCrop: true,
-            autoCropMargin: 8,
-            fontWeight: "600",
-          });
-          const img = await loadSvgAsImage(svg);
-          if (img) {
-            ctx.drawImage(img, cursorX, molTopY, molW, molH);
-            drawn = true;
+      if (!isSimplePrecipitate) {
+        try {
+          const parsed = Molecule.fromSmiles(repairedSmiles);
+          if (parsed && parsed.getAllAtoms() > 0) {
+            const svg = toMonochromeOpenChemSvg(
+              parsed.toSVG(molW, molH, undefined, {
+                suppressChiralText: true,
+                suppressCIPParity: true,
+                suppressESR: true,
+                autoCrop: true,
+                autoCropMargin: 8,
+                fontWeight: "600",
+              })
+            );
+            const img = await loadSvgAsImage(svg);
+            if (img) {
+              ctx.drawImage(img, cursorX, molTopY, molW, molH);
+              drawn = true;
+            }
           }
+        } catch {
+          // Fallback to formula text
         }
-      } catch {
-        // Fallback to formula text
       }
 
       if (!drawn) {

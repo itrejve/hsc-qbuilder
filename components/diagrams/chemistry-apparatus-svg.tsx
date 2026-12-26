@@ -447,7 +447,7 @@ function TitrationSetupSvg({
           .join(" | ")}
       </text>
       {diagram.indicator && (
-        <text x="222" y="243" fontSize="11" fontWeight="600" fill="#047857">
+        <text x="222" y="243" fontSize="11" fontWeight="600" fill="#000000">
           নির্দেশক: {diagram.indicator}
         </text>
       )}
@@ -562,7 +562,7 @@ function GasContainerSvg({
               textAnchor="middle"
               fontSize="14"
               fontWeight="700"
-              fill="#065F46"
+              fill="#000000"
             >
               <ChemSvgTspans text={c.gas_name} />
             </text>
@@ -594,7 +594,7 @@ export function ChemistryApparatusSvg({
   svgId?: string;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-3 break-inside-avoid print:border-slate-400">
+    <div className="overflow-x-auto bg-white p-1.5 break-inside-avoid">
       {diagram.type === "galvanic_cell" && (
         <GalvanicCellSvg diagram={diagram} svgId={svgId} />
       )}

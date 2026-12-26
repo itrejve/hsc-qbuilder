@@ -4,6 +4,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 import { RichQuestionText } from "@/components/rich-question-text";
 import { formatChemAndSubscripts } from "@/lib/content/normalize";
+import { sanitizeDiagramForAntiLeak } from "@/lib/export/text-to-diagram-parser";
 import {
   parseDiagramWithError,
   type QuestionDiagram,
@@ -74,6 +75,7 @@ interface DiagramRendererProps {
   allowTables?: boolean;
   showTeacherWarnings?: boolean;
   stimulusText?: string | null;
+  subQuestionsText?: string | null;
 }
 
 function extractFormulaCandidate(raw: unknown): string | null {
@@ -126,6 +128,7 @@ export function DiagramRenderer({
   allowTables = true,
   showTeacherWarnings = false,
   stimulusText,
+  subQuestionsText,
 }: DiagramRendererProps) {
   if (!rawDiagram) return null;
 
@@ -167,7 +170,11 @@ export function DiagramRenderer({
     return null;
   }
 
-  const validDiagram: QuestionDiagram = diagram;
+  const validDiagram: QuestionDiagram = sanitizeDiagramForAntiLeak(
+    diagram,
+    stimulusText,
+    subQuestionsText
+  );
   if (!allowTables && validDiagram.type === "data_table") {
     return null;
   }
@@ -182,9 +189,9 @@ export function DiagramRenderer({
       fallbackLines={fallbackLines}
       showTeacherWarnings={showTeacherWarnings}
     >
-      <div className="my-2.5 space-y-1.5 break-inside-avoid">
+      <div className="my-2 space-y-1 break-inside-avoid">
         {validDiagram.title && (
-          <p className="text-center text-xs font-bold leading-[1.6] text-slate-700 print:text-black">
+          <p className="text-center text-xs font-bold leading-[1.5] text-black">
             {validDiagram.title}
           </p>
         )}
@@ -194,7 +201,11 @@ export function DiagramRenderer({
         )}
 
         {validDiagram.type === "organic_reaction" && (
-          <OrganicReactionDiagram diagram={validDiagram} />
+          <OrganicReactionDiagram
+            diagram={validDiagram}
+            stimulusText={stimulusText}
+            subQuestionsText={subQuestionsText}
+          />
         )}
 
         {validDiagram.type === "logic_circuit" && (
@@ -210,14 +221,14 @@ export function DiagramRenderer({
 
         {(validDiagram.type === "data_table" ||
           validDiagram.type === "truth_table") && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white break-inside-avoid print:rounded print:border-slate-400">
-            <table className="w-full border-collapse text-center text-xs sm:text-sm">
+          <div className="overflow-x-auto bg-white break-inside-avoid">
+            <table className="w-full border-collapse text-center text-xs">
               <thead>
-                <tr className="bg-slate-100 print:bg-slate-100">
+                <tr className="bg-white">
                   {validDiagram.headers.map((header, hIdx) => (
                     <th
                       key={hIdx}
-                      className="border border-slate-300 px-3 py-2 font-bold text-slate-900 print:border-slate-400 print:text-black"
+                      className="border border-black px-2 py-1 font-bold text-black"
                     >
                       <RichQuestionText
                         text={formatChemAndSubscripts(header)}
@@ -228,11 +239,11 @@ export function DiagramRenderer({
               </thead>
               <tbody>
                 {validDiagram.rows.map((row, rIdx) => (
-                  <tr key={rIdx} className="even:bg-slate-50/50">
+                  <tr key={rIdx} className="bg-white">
                     {row.map((cell, cIdx) => (
                       <td
                         key={cIdx}
-                        className="border border-slate-300 px-3 py-1.5 text-slate-800 print:border-slate-400 print:text-black"
+                        className="border border-black px-2 py-1 text-black"
                       >
                         <RichQuestionText
                           text={formatChemAndSubscripts(cell)}
@@ -244,7 +255,7 @@ export function DiagramRenderer({
               </tbody>
             </table>
             {validDiagram.note && (
-              <p className="border-t border-slate-200 px-3 py-1.5 text-center text-xs text-slate-600 print:text-black">
+              <p className="px-2 py-1 text-center text-xs text-black">
                 {validDiagram.note}
               </p>
             )}

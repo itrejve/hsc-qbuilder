@@ -25,10 +25,12 @@ import {
 } from "@/lib/export/docx-export";
 import {
   expandMultiIsomerProducts,
+  fixTollensProducts,
   getMaskedMoleculeBoxLabel,
   inferDiagramFromText,
   normalizeMeasurementPunctuation,
   sanitizeDiagramForAntiLeak,
+  toMonochromeOpenChemSvg,
 } from "@/lib/export/text-to-diagram-parser";
 
 function readZipEntryUtf8(zipBuffer: Buffer, targetFileName: string): string | null {
@@ -781,8 +783,52 @@ async function runDocxBookletVerification() {
   );
   assert.equal(safeCaption.includes("প্রোপানয়িক"), false);
 
+  // Verify Tollens reagent fix: CH3COOH must NEVER be labeled "রৌপ্য দর্পণ", and Ag↓ (রৌপ্য দর্পণ) must be separate!
+  const tollensFixed = fixTollensProducts({
+    reactants: [{ smiles: "CC=O", formula: "CH3CHO", label: "যৌগ X" }],
+    arrow_top: "টলেন বিকারক",
+    products: [{ smiles: "CC(=O)O", formula: "CH3COOH", label: "রৌপ্য দর্পণ" }],
+  });
+  assert.equal(tollensFixed.length, 2, "Tollens must separate organic product and Ag↓ (রৌপ্য দর্পণ)");
+  assert.equal(
+    tollensFixed[0].label?.includes("রৌপ্য দর্পণ"),
+    false,
+    `CH3COOH must NEVER be labeled রৌপ্য দর্পণ, got: ${tollensFixed[0].label}`
+  );
+  assert.equal(tollensFixed[1].formula, "Ag↓");
+  assert.ok(tollensFixed[1].label?.includes("রৌপ্য দর্পণ"));
+
+  // Verify monochrome OpenChemLib SVG strips colored atoms (red O, blue N, green Cl) to pure #000000
+  const coloredMolSvg = Molecule.fromSmiles("O=[N+]([O-])c1ccccc1Cl").toSVG(140, 100);
+  const monoMolSvg = toMonochromeOpenChemSvg(coloredMolSvg);
+  assert.equal(
+    /rgb\((?!0,0,0\)|255,255,255\))/i.test(monoMolSvg),
+    false,
+    "Monochrome OpenChemLib SVG must have zero colored atoms"
+  );
+
+  // Verify raw `(E_{cell})` in older DB records converts to native Word subscript (no raw E_{cell} leak)
+  const rawEcellCqs = ccccccCqs.map((q, idx) =>
+    idx === 7
+      ? {
+          ...q,
+          stimulus_text: `${q.stimulus_text ?? ""}\nপ্রমাণ কোষ বিভব (E_{cell}) এবং E°cell নির্ণয় করো।`,
+        }
+      : q
+  );
+  const rawEcellDoc = await buildBookletDocx(dummyMeta, rawEcellCqs, {
+    fontMode: "bijoy",
+    copyMode: "student",
+    columns: 1,
+    bookletPreset: "a4_fold",
+    subjectCode: "১৭৭",
+  });
+  const rawEcellXml = readZipEntryUtf8(await Packer.toBuffer(rawEcellDoc), "word/document.xml") ?? "";
+  assert.equal(rawEcellXml.includes("E_{cell}"), false, "Raw E_{cell} must never leak in DOCX");
+  assert.ok(rawEcellXml.includes('w:val="subscript"'), "Expected native Word subscript for E_{cell}");
+
   console.log(
-    `  PASS Real cccccc.docx Option 3: 2 Word A4 Landscape pages (4|1, 2|3), ${blipCount} embedded PNGs OK, CQ 3 side-by-side + ortho/para OK, CQ 4 X masked OK, CQ 5 HCl masked OK!`
+    `  PASS Real cccccc.docx Option 3: 2 Word A4 Landscape pages (4|1, 2|3), ${blipCount} embedded PNGs OK, Tollens Ag↓ OK, Monochrome OpenChemLib OK, E_{cell} subscript OK!`
   );
 
   console.log("\nALL BOOKLET & MCQ FLAT A4 CHECKS PASSED!");

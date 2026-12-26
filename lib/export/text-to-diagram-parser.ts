@@ -195,6 +195,81 @@ export function inferDiagramFromText(
 }
 
 /**
+ * Strips all non-black/non-white atom & bond colors from an OpenChemLib SVG
+ * so both Web Viewer and DOCX PNGs render pure monochrome HSC board line-art.
+ */
+export function toMonochromeOpenChemSvg(svg: string): string {
+  if (!svg) return svg;
+  return svg
+    .replace(/(?:stroke|fill)="rgb\([^)]+\)"/gi, (m) =>
+      m.startsWith("fill") ? 'fill="#000000"' : 'stroke="#000000"'
+    )
+    .replace(
+      /(?:stroke|fill)="#(?!ffffff\b|fff\b|000000\b|000\b)[0-9a-f]{3,6}"/gi,
+      (m) => (m.startsWith("fill") ? 'fill="#000000"' : 'stroke="#000000"')
+    );
+}
+
+/**
+ * Fixes Tollens' reagent ("রৌপ্য দর্পণ") chemical mistakes:
+ * NEVER allows `CH₃COOH` / carboxylic acid to be labeled "রৌপ্য দর্পণ".
+ * Ensures `Ag↓ (রৌপ্য দর্পণ)` is shown as a distinct inorganic product.
+ */
+export function fixTollensProducts(
+  step: OrganicReactionDiagram["steps"][number]
+): OrganicReactionDiagram["steps"][number]["products"] {
+  const arrowHint = `${step.arrow_top ?? ""} ${step.arrow_bottom ?? ""}`;
+  const isTollens =
+    /টলেন|tollens|Ag\(NH|Ag₂O|Ag2O/i.test(arrowHint) ||
+    step.products.some((p) => /রৌপ্য\s*দর্পণ|silver\s*mirror/i.test(p.label ?? ""));
+
+  if (!isTollens) return step.products;
+
+  let hasSeparateSilver = false;
+  let fixedAnyAcidMirror = false;
+
+  const nextProducts = step.products.map((p) => {
+    const lbl = (p.label ?? "").trim();
+    const fm = (p.formula ?? "").trim();
+    const sm = (p.smiles ?? "").trim();
+
+    if (/^Ag↓?$/i.test(fm) || /^\[?Ag\]?$/i.test(sm) || /^Ag↓?\s*\(রৌপ্য\s*দর্পণ\)/.test(lbl)) {
+      hasSeparateSilver = true;
+      return {
+        ...p,
+        smiles: "[Ag]",
+        formula: "Ag↓",
+        label: "Ag↓ (রৌপ্য দর্পণ)",
+      };
+    }
+
+    const isCarboxylicOrOrganic =
+      /COOH|COO|CC\(=O\)O|C\(=O\)O|এসিড|অ্যাসিটেট|CH₃COOH|CH3COOH/i.test(
+        `${fm} ${sm} ${lbl}`
+      );
+    if (isCarboxylicOrOrganic && /রৌপ্য\s*দর্পণ|silver\s*mirror/i.test(lbl)) {
+      fixedAnyAcidMirror = true;
+      return {
+        ...p,
+        label: "অ্যাসিটেট আয়ন / জৈব এসিড",
+      };
+    }
+
+    return p;
+  });
+
+  if ((fixedAnyAcidMirror || isTollens) && !hasSeparateSilver) {
+    nextProducts.push({
+      smiles: "[Ag]",
+      formula: "Ag↓",
+      label: "Ag↓ (রৌপ্য দর্পণ)",
+    });
+  }
+
+  return nextProducts;
+}
+
+/**
  * Checks whether a molecule (reactant OR product) in an organic reaction should have its
  * 2D skeletal structure MASKED as `[ যৌগ X ]` / `[ ? ]` because the sub-questions ask
  * students to draw/identify its structural formula or name!
@@ -250,16 +325,21 @@ export function getMaskedMoleculeBoxLabel(
     return sym ? `যৌগ ${sym}` : "?";
   }
 
-  // For products only: if sub-question asks for structural formula and product's name is NOT revealed in stimulus
+  // For products only: if sub-question asks for structural formula, identification, or mechanism
+  // and product's name/formula is NOT revealed in stimulus, mask it to prevent answer leaks!
   if (
     isProduct &&
-    /গাঠনিক\s*সংকেত|গঠন\s*আঁক/i.test(subQ) &&
+    /(?:গাঠনিক\s*সংকেত|গঠন\s*আঁক|উৎপাদ\s*(?:শনাক্ত|নির্ণয়|কী)|বিক্রিয়ার\s*কৌশল)/i.test(
+      subQ
+    ) &&
     label &&
     !stim.includes(label) &&
-    !/(?:H2O|H₂O|NaCl|KBr|HCl|CO2|CO₂)/i.test(formula || label)
+    !/(?:H2O|H₂O|NaCl|KBr|HCl|CO2|CO₂|Ag↓|রৌপ্য\s*দর্পণ|অর্থো|প্যারা)/i.test(
+      `${formula} ${label}`
+    )
   ) {
     const firstVar = [...askedVars][0];
-    return firstVar ? `যৌগ ${firstVar}` : "উৎপাদ (?)";
+    return firstVar ? `যৌগ ${firstVar}` : "উৎপাদ";
   }
 
   return null;
@@ -475,15 +555,18 @@ export function sanitizeDiagramForAntiLeak(
   if (diagram.type === "organic_reaction") {
     return {
       ...diagram,
-      steps: diagram.steps.map((step) => ({
-        ...step,
-        products: expandMultiIsomerProducts(
-          step.products,
-          step.reactants,
-          step.arrow_top,
-          step.arrow_bottom
-        ),
-      })),
+      steps: diagram.steps.map((step) => {
+        const tollensFixed = fixTollensProducts(step);
+        return {
+          ...step,
+          products: expandMultiIsomerProducts(
+            tollensFixed,
+            step.reactants,
+            step.arrow_top,
+            step.arrow_bottom
+          ),
+        };
+      }),
     };
   }
 
