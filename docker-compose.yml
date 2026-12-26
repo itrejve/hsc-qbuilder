@@ -1,0 +1,25 @@
+services:
+  hsc-qbuilder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    container_name: hsc-qbuilder
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    ports:
+      # Bind to loopback only; expose publicly via Caddy reverse proxy + Cloudflare
+      - "127.0.0.1:3000:3000"
+    mem_limit: 1024m
+    memswap_limit: 1536m
+    read_only: false
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

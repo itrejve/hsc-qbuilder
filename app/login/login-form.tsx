@@ -1,0 +1,165 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { z } from "zod";
+import { AlertCircle, ArrowRight, Loader2, Lock, Mail } from "lucide-react";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { formatAuthErrorBn } from "@/lib/supabase/auth-errors";
+
+const loginSchema = z.object({
+  email: z.string().trim().email("অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।"),
+  password: z
+    .string()
+    .min(6, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।"),
+});
+
+function getSafeNextPath(rawNext: string | null): string {
+  if (!rawNext || !rawNext.startsWith("/") || rawNext.startsWith("//")) {
+    return "/dashboard";
+  }
+  return rawNext;
+}
+
+export function LoginForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = getSafeNextPath(searchParams.get("next"));
+  const callbackError =
+    searchParams.get("error") === "auth_callback_failed"
+      ? "ইমেইল কনফার্মেশন লিংকটির মেয়াদ শেষ হয়েছে বা সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।"
+      : null;
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(callbackError);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    const parsed = loginSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "তথ্যগুলো সঠিকভাবে পূরণ করুন।");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: parsed.data.email,
+        password: parsed.data.password,
+      });
+
+      if (signInError) {
+        setError(formatAuthErrorBn(signInError.message));
+        return;
+      }
+
+      router.push(nextPath);
+      router.refresh();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : null;
+      setError(formatAuthErrorBn(message));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div>
+        <label
+          htmlFor="login-email"
+          className="block text-sm font-medium text-slate-700"
+        >
+          ইমেইল ঠিকানা
+        </label>
+        <div className="relative mt-1.5">
+          <Mail
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            id="login-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="teacher@college.edu.bd"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="login-password"
+          className="block text-sm font-medium text-slate-700"
+        >
+          পাসওয়ার্ড
+        </label>
+        <div className="relative mt-1.5">
+          <Lock
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="কমপক্ষে ৬ অক্ষর"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+          />
+        </div>
+      </div>
+
+      <button
+        type="submit"
+        disabled={isSubmitting}
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {isSubmitting ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>লগইন হচ্ছে...</span>
+          </>
+        ) : (
+          <>
+            <span>লগইন করুন</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </>
+        )}
+      </button>
+
+      <p className="text-center text-sm text-slate-600">
+        নতুন ব্যবহারকারী?{" "}
+        <Link
+          href="/signup"
+          className="font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
+        >
+          নতুন অ্যাকাউন্ট খুলুন
+        </Link>
+      </p>
+    </form>
+  );
+}

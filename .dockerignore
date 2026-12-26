@@ -1,0 +1,31 @@
+# Dependencies & build caches
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+
+# Secrets & environment files (NEVER copy into Docker image)
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Git & editor files
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+
+# Test outputs, docs & temporary scripts
+*.docx
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.log
+scripts
+supabase
+*.md
