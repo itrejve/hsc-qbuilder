@@ -15,6 +15,10 @@ import {
   stripDuplicateFencedCode,
   stripMarkdownTables,
 } from "@/lib/ai/script-guard";
+import {
+  BOARD_LAYOUT_CONFIG,
+  formatCqBoardBanner,
+} from "@/lib/config/board-layout";
 import { isHigherMathPaper } from "@/lib/config/hsc-pattern";
 import {
   BOOKLET_DENSITIES,
@@ -676,6 +680,7 @@ export function BookletPrintView({
     typeof questionSet.allow_tables === "boolean"
       ? questionSet.allow_tables
       : !isHigherMathPaper(questionSet.paper_subject);
+  void BOARD_LAYOUT_CONFIG;
   const measureContainerRef = useRef<HTMLDivElement | null>(null);
   const previewWrapRef = useRef<HTMLDivElement | null>(null);
   const [previewScale, setPreviewScale] = useState(1);
@@ -836,10 +841,13 @@ export function BookletPrintView({
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-950">
             <Scissors className="h-4 w-4 text-emerald-700" aria-hidden="true" />
             <span>
-              {preset.labelBn} • মোট {toBanglaDigits(imposition.totalPages)}{" "}
-              পৃষ্ঠা ({toBanglaDigits(imposition.sheetCount)}টি{" "}
-              {presetId === "a4_fold" ? "A4" : "A3"} কাগজ, এপাশ-ওপাশ{" "}
-              {toBanglaDigits(imposition.spreads.length)} পিঠ)
+              {formatCqBoardBanner(
+                preset.labelBn,
+                imposition.totalPages,
+                imposition.sheetCount,
+                imposition.spreads.length,
+                presetId
+              )}
             </span>
           </div>
 

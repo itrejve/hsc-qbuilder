@@ -13,6 +13,10 @@ import {
   stripMarkdownTables,
 } from "@/lib/ai/script-guard";
 import {
+  BOARD_LAYOUT_CONFIG,
+  formatMcqBoardBanner,
+} from "@/lib/config/board-layout";
+import {
   toBanglaDigits,
   type McqSetCode,
 } from "@/lib/export/booklet-imposition";
@@ -293,8 +297,8 @@ export function McqFlatA4View({
       <style>{`
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 10mm;
+            size: ${BOARD_LAYOUT_CONFIG.mcq.paperSize};
+            margin: ${BOARD_LAYOUT_CONFIG.mcq.marginMm}mm;
           }
           .mcq-flat-a4-page {
             width: 100% !important;
@@ -319,11 +323,7 @@ export function McqFlatA4View({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-sky-950">
             <FileText className="h-4 w-4 text-sky-700" aria-hidden="true" />
-            <span>
-              বোর্ড MCQ — ১-শিট এপাশ-ওপাশ A4 Portrait, ২-কলাম • মোট{" "}
-              {toBanglaDigits(questions.length)}টি MCQ (
-              {toBanglaDigits(pages.length)} পৃষ্ঠা)
-            </span>
+            <span>{formatMcqBoardBanner(questions.length, pages.length)}</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -394,13 +394,13 @@ export function McqFlatA4View({
 
             <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
               <section
-                className="mcq-flat-a4-page mx-auto flex flex-col border border-slate-300 bg-white text-slate-950 shadow-md"
+                className="mcq-flat-a4-page mx-auto flex flex-col border border-slate-300 bg-white text-black shadow-md"
                 style={{
-                  width: "210mm",
-                  minHeight: "297mm",
-                  padding: "10.5mm",
-                  fontSize: "9pt",
-                  lineHeight: 1.45,
+                  width: `${BOARD_LAYOUT_CONFIG.mcq.widthMm}mm`,
+                  minHeight: `${BOARD_LAYOUT_CONFIG.mcq.heightMm}mm`,
+                  padding: `${BOARD_LAYOUT_CONFIG.mcq.marginMm}mm`,
+                  fontSize: `${BOARD_LAYOUT_CONFIG.mcq.fontSizePt}pt`,
+                  lineHeight: 1.42,
                 }}
               >
                 {/* Page 1 Full-Width Authentic HSC Board MCQ Header (Page 2 has NO header) */}

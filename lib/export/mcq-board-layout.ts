@@ -1,4 +1,5 @@
 import type { ViewerQuestionItem } from "@/app/dashboard/sets/[id]/question-set-viewer";
+import { BOARD_LAYOUT_CONFIG } from "@/lib/config/board-layout";
 import { toBanglaDigits } from "@/lib/export/booklet-imposition";
 import { parseDiagramSafe } from "@/lib/types/diagram";
 
@@ -380,7 +381,7 @@ export function paginateMcqBoard2Page(
     // Page 2 gets ~56–58% of total weight (no header, full 2-column height).
     const targetP1Weight = Math.min(
       PAGE1_TOTAL_CAP * 0.94,
-      totalWeight * 0.435
+      totalWeight * BOARD_LAYOUT_CONFIG.mcq.page1CapacityRatio
     );
     let splitIdx = 1;
     let bestErr = Number.POSITIVE_INFINITY;

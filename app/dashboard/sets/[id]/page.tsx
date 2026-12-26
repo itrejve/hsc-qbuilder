@@ -113,7 +113,22 @@ async function QuestionSetContent({
       : null,
   };
 
-  return <QuestionSetViewer questionSet={meta} initialQuestions={questions} />;
+  const buildTag =
+    (
+      process.env.VERCEL_GIT_COMMIT_SHA ??
+      process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ??
+      ""
+    )
+      .trim()
+      .slice(0, 7) || "local";
+
+  return (
+    <QuestionSetViewer
+      questionSet={meta}
+      initialQuestions={questions}
+      buildTag={buildTag}
+    />
+  );
 }
 
 function ViewerSkeleton() {

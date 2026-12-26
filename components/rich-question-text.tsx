@@ -58,7 +58,7 @@ function renderPlainWithSubSup(text: string, keyPrefix: string): ReactNode {
     .replace(/\bE_cell\b/g, "E_{cell}");
 
   const tokenRegex =
-    /([A-Za-z][°]?)_\{([^}]+)\}|([A-Za-z][°]?)_([A-Za-z0-9+-]+)|\^\{([^}]+)\}|\^([0-9+-]+)/g;
+    /(?<![A-Za-z0-9:/])(M|RT|PV|nRT|P|V|n|1|3|2|5)\/(RT|M|nT|V|P|2|3|4|6)(?![A-Za-z0-9/])|([A-Za-z][°]?)_\{([^}]+)\}|([A-Za-z][°]?)_([A-Za-z0-9+-]+)|\^\{([^}]+)\}|\^([0-9+-]+)/g;
 
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
@@ -75,11 +75,17 @@ function renderPlainWithSubSup(text: string, keyPrefix: string): ReactNode {
     }
 
     if (match[1] && match[2]) {
+      // Stacked board-style inline fraction (e.g. M/RT, +1/2)
       nodes.push(
-        <Fragment key={`${keyPrefix}-s-${idx++}`}>
-          {match[1]}
-          <sub>{match[2]}</sub>
-        </Fragment>
+        <span
+          key={`${keyPrefix}-f-${idx++}`}
+          className="mx-0.5 inline-flex flex-col items-center align-middle text-[0.82em] leading-none"
+        >
+          <span className="border-b border-current px-0.5 pb-[1px]">
+            {match[1]}
+          </span>
+          <span className="px-0.5 pt-[1px]">{match[2]}</span>
+        </span>
       );
     } else if (match[3] && match[4]) {
       nodes.push(
@@ -88,9 +94,16 @@ function renderPlainWithSubSup(text: string, keyPrefix: string): ReactNode {
           <sub>{match[4]}</sub>
         </Fragment>
       );
-    } else if (match[5] || match[6]) {
+    } else if (match[5] && match[6]) {
       nodes.push(
-        <sup key={`${keyPrefix}-p-${idx++}`}>{match[5] ?? match[6]}</sup>
+        <Fragment key={`${keyPrefix}-s-${idx++}`}>
+          {match[5]}
+          <sub>{match[6]}</sub>
+        </Fragment>
+      );
+    } else if (match[7] || match[8]) {
+      nodes.push(
+        <sup key={`${keyPrefix}-p-${idx++}`}>{match[7] ?? match[8]}</sup>
       );
     }
 

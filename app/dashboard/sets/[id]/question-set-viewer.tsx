@@ -161,9 +161,11 @@ function getVerificationBadge(status?: string | null) {
 export function QuestionSetViewer({
   questionSet,
   initialQuestions,
+  buildTag = "local",
 }: {
   questionSet: ViewerQuestionSetMeta;
   initialQuestions: ViewerQuestionItem[];
+  buildTag?: string;
 }) {
   const [questions, setQuestions] =
     useState<ViewerQuestionItem[]>(initialQuestions);
@@ -380,6 +382,12 @@ export function QuestionSetViewer({
         aria-label="প্রিন্ট ও এক্সপোর্ট কন্ট্রোল"
         className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4 print:hidden"
       >
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span className="font-semibold text-slate-700">প্রশ্নপত্র ভিউয়ার</span>
+          <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] text-slate-600">
+            build: {buildTag}
+          </span>
+        </div>
         {/* MIXED Set Part Switcher (MCQ Flat A4 Portrait vs CQ Folded Booklet) */}
         {isMixedSet && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5">

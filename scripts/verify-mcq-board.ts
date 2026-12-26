@@ -5,6 +5,11 @@ import type {
   ViewerQuestionItem,
   ViewerQuestionSetMeta,
 } from "@/app/dashboard/sets/[id]/question-set-viewer";
+import {
+  BOARD_LAYOUT_CONFIG,
+  formatCqBoardBanner,
+  formatMcqBoardBanner,
+} from "@/lib/config/board-layout";
 import { buildMcqFlatA4Docx } from "@/lib/export/docx-export";
 import {
   paginateMcqBoard2Page,
@@ -162,9 +167,9 @@ const realistic25Mcqs: ViewerQuestionItem[] = [
     ["i ও ii", "i ও iii", "ii ও iii", "i, ii ও iii"]
   ),
   makeMcq(16, "নিচের কোন সম্পর্কটি সঠিক?", ["pH + pOH = 14", "pH < 0 সর্বদা", "pH > 14 সর্বদা", "Ka × Kb = 1"]),
-  makeMcq(17, "কোন যৌগটিতে হাইড্রোজেন বন্ধন বিদ্যমান?", ["H₂O", "H₂S", "CH₄", "CO₂"]),
-  makeMcq(18, "NH₃ অণুর বন্ধন কোণ কত?", ["107°", "109.5°", "104.5°", "120°"]),
-  makeMcq(19, "CH₄ অণুতে কার্বনের সংকরায়ন কোনটি?", ["sp", "sp²", "sp³", "sp³d"]),
+  makeMcq(17, "Mg | Mg²⁺ || Ag⁺ | Ag কোষটির প্রমাণ কোষ বিভব E°cell নির্ণয়ে কোন সমীকরণটি ব্যবহৃত হয়?", ["E°cathode - E°anode", "E°anode - E°cathode", "E°cathode + E°anode", "0"]),
+  makeMcq(18, "Na₂CO₃ ও KMnO₄-এর মধ্যে কোনটি প্রাইমারি স্ট্যান্ডার্ড পদার্থ?", ["Na₂CO₃", "KMnO₄", "NaOH", "HCl"]),
+  makeMcq(19, "CH₃ মূলকে কার্বনের সংকরায়ন এবং গ্যাসের RMS বেগ কোনটি?", ["sp³ ও √(3RT/M)", "sp² ও √(2RT/M)", "sp ও √(RT/M)", "sp³d ও M/RT"]),
   makeMcq(20, "একটি বাফার দ্রবণে সামান্য এসিড যোগ করলে pH মানের কী পরিবর্তন হয়?", ["অপরিবর্তিত থাকে", "অনেক কমে যায়", "অনেক বেড়ে যায়", "শূন্য হয়ে যায়"]),
   makeMcq(
     21,
@@ -199,7 +204,21 @@ const realistic25Mcqs: ViewerQuestionItem[] = [
 async function runMcqBoardVerification() {
   console.log("=== HSC Board 25-MCQ 1-Sheet Double-Sided A4 Portrait Verification ===");
 
-  // 1. Unit checks for polynomial parser & smart option grid
+  // 1. Single Source of Truth banner & unit checks
+  assert.equal(BOARD_LAYOUT_CONFIG.mcq.defaultPagesFor25, 2);
+  assert.equal(BOARD_LAYOUT_CONFIG.cq.defaultSheetsFor8, 1);
+  assert.equal(BOARD_LAYOUT_CONFIG.flags.showNextPageNote, false);
+  assert.equal(
+    formatMcqBoardBanner(25, 2),
+    "মোট ২৫টি MCQ — ২ পৃষ্ঠা (১টি A4 কাগজ, এপাশ-ওপাশ, কোনো ভাঁজ নেই)"
+  );
+  assert.ok(
+    formatCqBoardBanner("বোর্ড বুকলেট (A4 ভাঁজ)", 4, 1, 2, "a4_fold").includes(
+      "মোট ৪ পৃষ্ঠা (১টি A4 কাগজ, এপাশ-ওপাশ ২ পিঠ — ভাঁজ বুকলেট)"
+    )
+  );
+
+  // Unit checks for polynomial parser & smart option grid
   const poly5 = parsePolynomialQuestion(realistic25Mcqs[4].prompt_data?.question);
   assert.ok(poly5 && poly5.statements.length === 3 && poly5.closing.includes("নিচের কোনটি সঠিক"));
   assert.equal(shouldUse2x2OptionGrid(realistic25Mcqs[4].prompt_data!.options!), true);
@@ -292,7 +311,7 @@ async function runMcqBoardVerification() {
         null,
         `Leaked Unicode Bengali in Bijoy MCQ .docx: ${JSON.stringify(leakedBn?.slice(0, 5))}`
       );
-      // Verify Roman numerals (i., ii., iii.) & math symbols (<, >, ⇌) NEVER land inside SutonnyMJ runs!
+      // Verify Roman numerals (i., ii., iii.) & math/cell symbols (<, >, ⇌, ||) NEVER land inside SutonnyMJ runs!
       const sutonnyRuns =
         xml.match(
           /<w:r>(?:(?!<\/w:r>)[\s\S])*?SutonnyMJ(?:(?!<\/w:r>)[\s\S])*?<\/w:r>/g
@@ -301,7 +320,7 @@ async function runMcqBoardVerification() {
         const textMatch = run.match(/<w:t[^>]*>([^<]*)<\/w:t>/);
         const runText = textMatch?.[1] ?? "";
         assert.equal(
-          /⇌|&lt;|&gt;|(?:^|\s)(?:iii|ii|i)\./.test(runText),
+          /⇌|&lt;|&gt;|\|\||(?:^|\s)(?:iii|ii|i)\./.test(runText),
           false,
           `Non-Bijoy symbol or Roman numeral leaked into SutonnyMJ run: "${runText}"`
         );

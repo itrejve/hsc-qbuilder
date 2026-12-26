@@ -48,6 +48,7 @@ import {
   stripMarkdownTables,
   toPlainReadableFormula,
 } from "@/lib/content/normalize";
+import { BOARD_LAYOUT_CONFIG } from "@/lib/config/board-layout";
 import {
   getHscPaperPattern,
   isHigherMathPaper,
@@ -2888,15 +2889,15 @@ export async function buildMcqFlatA4Docx(
   const mcqMarks =
     activeList.length > 0 ? activeList.length : (questionSet.total_marks ?? 0);
 
-  // Compact board typography (~9pt body, ~1.12 line spacing) so 25 MCQs fit cleanly on 2 A4 Portrait pages
-  const baseSize = 18; // 9pt (SutonnyMJ gets +2 = 10pt automatically)
-  const lineTwip = 216; // ~1.12x line spacing
-  const marginTwip = 595; // ~10.5mm A4 Portrait margins
-  const a4WidthTwip = 11906; // 210mm
-  const a4HeightTwip = 16838; // 297mm
+  // Compact board typography from Single Source of Truth BOARD_LAYOUT_CONFIG
+  const baseSize = BOARD_LAYOUT_CONFIG.mcq.docxBaseSizeHalfPt; // 9pt (SutonnyMJ gets +2 = 10pt automatically)
+  const lineTwip = BOARD_LAYOUT_CONFIG.mcq.docxLineTwip; // ~1.12x line spacing
+  const marginTwip = BOARD_LAYOUT_CONFIG.mcq.docxMarginTwip; // ~10.5mm A4 Portrait margins
+  const a4WidthTwip = BOARD_LAYOUT_CONFIG.mcq.docxWidthTwip; // 210mm
+  const a4HeightTwip = BOARD_LAYOUT_CONFIG.mcq.docxHeightTwip; // 297mm
   const usableWidthTwip = a4WidthTwip - marginTwip * 2;
   const halfColTwip = Math.floor(usableWidthTwip / 2);
-  const gutterHalfTwip = 185; // ~6.5mm total center column gap
+  const gutterHalfTwip = BOARD_LAYOUT_CONFIG.mcq.docxGutterHalfTwip; // ~6.5mm total center column gap
 
   const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const thinBlack = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
