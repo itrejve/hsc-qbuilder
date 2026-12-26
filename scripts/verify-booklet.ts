@@ -333,7 +333,7 @@ async function runDocxBookletVerification() {
     );
 
     const pgSzTags = xml.match(/<w:pgSz[^>]+>/g) ?? [];
-    assert.equal(pgSzTags.length, 2, `Expected 2 sections (header + continuous 2-col), got ${pgSzTags.length}`);
+    assert.equal(pgSzTags.length, 2, `Expected EXACTLY 2 A4 Portrait pages (Page 1 Front + Page 2 Back), got ${pgSzTags.length}`);
     for (const tag of pgSzTags) {
       const wMatch = tag.match(/w:w="(\d+)"/);
       const hMatch = tag.match(/w:h="(\d+)"/);
@@ -346,14 +346,9 @@ async function runDocxBookletVerification() {
       );
     }
 
-    assert.ok(
-      xml.includes('w:val="continuous"'),
-      `Expected SectionType.CONTINUOUS in ${fontMode} MCQ .docx`
-    );
-    assert.ok(
-      xml.includes('w:num="2"') && /w:sep="(?:1|true)"/.test(xml),
-      `Expected 2-column layout with separator line in ${fontMode} MCQ .docx`
-    );
+    assert.equal((xml.match(/<w:u[\s/>]/g) ?? []).length, 0, `Expected 0 <w:u> in ${fontMode} MCQ .docx`);
+    assert.equal((xml.match(/<w:pBdr[\s/>]/g) ?? []).length, 0, `Expected 0 <w:pBdr> in ${fontMode} MCQ .docx`);
+    assert.ok(xml.includes("<w:tcBorders>"), `Expected <w:tcBorders> for subject code & set boxes in ${fontMode} MCQ .docx`);
 
     if (fontMode === "bijoy") {
       const leakedDoc = xml.match(/[\u0980-\u09FF]+/g);
@@ -361,13 +356,6 @@ async function runDocxBookletVerification() {
         leakedDoc,
         null,
         `Leaked Unicode Bengali in Bijoy MCQ document.xml: ${JSON.stringify(leakedDoc?.slice(0, 5))}`
-      );
-      const footerXml = readZipEntryUtf8(buffer, "word/footer1.xml") ?? "";
-      const leakedFooter = footerXml.match(/[\u0980-\u09FF]+/g);
-      assert.equal(
-        leakedFooter,
-        null,
-        `Leaked Unicode Bengali in Bijoy MCQ footer1.xml: ${JSON.stringify(leakedFooter?.slice(0, 5))}`
       );
       assert.ok(
         xml.includes('w:ascii="SutonnyMJ"') &&
@@ -379,7 +367,7 @@ async function runDocxBookletVerification() {
     }
 
     console.log(
-      `  PASS 25-MCQ Flat A4 (${fontMode}): Portrait (11906x16838, h > w), continuous 2-col + separator, NO fold${fontMode === "bijoy" ? ", 0 leaked Unicode Bengali" : ""}`
+      `  PASS 25-MCQ Flat A4 (${fontMode}): EXACTLY 2 A4 Portrait pages (11906x16838, h > w), 2-col board layout, 0 <w:u>, 0 <w:pBdr>${fontMode === "bijoy" ? ", 0 leaked Unicode Bengali" : ""}`
     );
   }
 

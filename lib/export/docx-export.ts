@@ -4,13 +4,13 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
-  Footer,
   ImageRun,
+  Math as DocxMath,
+  MathFraction,
+  MathRun,
   Packer,
-  PageNumber,
   PageOrientation,
   Paragraph,
-  SectionType,
   ShadingType,
   Table,
   TableCell,
@@ -69,6 +69,12 @@ import {
   normalizeMeasurementPunctuation,
   sanitizeDiagramForAntiLeak,
 } from "./text-to-diagram-parser";
+import {
+  paginateMcqBoard2Page,
+  parsePolynomialQuestion,
+  shouldUse2x2OptionGrid,
+  type McqBoardBlock,
+} from "./mcq-board-layout";
 import { splitForBijoyRuns } from "./unicode-to-bijoy";
 
 export type DocxFontMode = "unicode" | "bijoy";
@@ -251,7 +257,13 @@ const UNICODE_SUPERSCRIPT_MAP: Readonly<Record<string, string>> = {
  */
 function makeEnglishFormulaRuns(
   rawText: string,
-  opts?: { bold?: boolean; italics?: boolean; size?: number; color?: string }
+  opts?: {
+    bold?: boolean;
+    italics?: boolean;
+    size?: number;
+    color?: string;
+    italicizeRoman?: boolean;
+  }
 ): TextRun[] {
   const size = opts?.size ?? 22;
   const text = rawText
@@ -260,19 +272,23 @@ function makeEnglishFormulaRuns(
     .replace(/<=/g, "≤")
     .replace(/>=/g, "≥")
     .replace(/!=/g, "≠")
-    .replace(/\bE°cell\b/g, "E°_cell");
+    .replace(/\bE°cell\b/g, "E°_cell")
+    .replace(/\bKsp\b/g, "K_sp")
+    .replace(/\bpKa\b/g, "pK_a")
+    .replace(/\bKa\b/g, "K_a");
   const runs: TextRun[] = [];
 
   // Match:
   // 1-2:  S_N1 / S_N2
-  // 3-4:  X_{sub}
+  // 3-4:  X_{sub} (supports nested orbital notation like d_{z^2}, d_{x^2-y^2})
   // 5-6:  X_sub
   // 7:    ^{sup}
   // 8:    ^sup
   // 9:    Unicode subscripts [₀-₉₊₋₌₍₎ᵢₐₓ]+
   // 10:   Unicode superscripts [⁰-⁹⁺⁻⁼⁽⁾ⁿⁱ]+
+  // 11:   Standalone Roman numerals (i, ii, iii) when italicizeRoman is enabled
   const scriptRegex =
-    /(S)_N([12])\b|([A-Za-z][°]?|\bE°)_\{([^}]+)\}|([A-Za-z][°]?|\bE°)_([A-Za-z0-9/⁺⁻²³¹⁰+-]+)|\^\{([^}]+)\}|\^([A-Za-z0-9+-]+)|([₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₐₓ]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ]+)/g;
+    /(S)_N([12])\b|([A-Za-z][°]?|\bE°|\bpK)_\{([^}]+)\}|([A-Za-z][°]?|\bE°|\bpK)_([A-Za-z0-9/⁺⁻²³¹⁰+-]+)|\^\{([^}]+)\}|\^([A-Za-z0-9+-]+)|([₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₐₓ]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ]+)|(\b(?:iii|ii|i)\b)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -288,7 +304,12 @@ function makeEnglishFormulaRuns(
       pushGlyphSafeRuns(runs, match[2], size, opts);
     } else if (match[3] || match[5]) {
       const base = match[3] ?? match[5] ?? "";
-      const sub = match[4] ?? match[6] ?? "";
+      const rawSub = match[4] ?? match[6] ?? "";
+      const sub = rawSub
+        .replace(/\^2/g, "²")
+        .replace(/\^3/g, "³")
+        .replace(/\^1/g, "¹")
+        .replace(/\^0/g, "⁰");
       pushGlyphSafeRuns(runs, base, size, opts);
       pushGlyphSafeRuns(runs, sub, size, { ...opts, subScript: true });
     } else if (match[7] || match[8]) {
@@ -306,6 +327,11 @@ function makeEnglishFormulaRuns(
         .map((ch) => UNICODE_SUPERSCRIPT_MAP[ch] ?? ch)
         .join("");
       pushGlyphSafeRuns(runs, asciiSup, size, { ...opts, superScript: true });
+    } else if (match[11]) {
+      pushGlyphSafeRuns(runs, match[11], size, {
+        ...opts,
+        italics: opts?.italicizeRoman ? true : opts?.italics,
+      });
     }
 
     lastIndex = match.index + match[0].length;
@@ -321,7 +347,13 @@ function makeEnglishFormulaRuns(
 function makeTextRuns(
   rawText: string,
   fontMode: DocxFontMode,
-  opts?: { bold?: boolean; italics?: boolean; size?: number; color?: string }
+  opts?: {
+    bold?: boolean;
+    italics?: boolean;
+    size?: number;
+    color?: string;
+    italicizeRoman?: boolean;
+  }
 ): TextRun[] {
   const text = toPlainReadableFormula(rawText)
     .replace(/ব্যুরেট/g, "বুরেট")
@@ -351,7 +383,7 @@ function makeTextRuns(
     if (fontMode === "unicode") {
       // Split formula scripts & math glyphs cleanly even in Unicode mode
       const subTokens = part.split(
-        /(S_N[12]\b|[A-Za-z][°]?_\{[^}]+\}|[A-Za-z][°]?_[A-Za-z0-9/⁺⁻²³¹⁰+-]+|\^\{[^}]+\}|\^[A-Za-z0-9+-]+|[∈∉⊂⊆⊃⊇∪∩∅∀∃∴∵ℝℕℤℚℂα-ωΑ-Ω∞≤≥≠≈≡∝±∓×÷·→←⇒⇐⇔⇌°∂∇∑∏∫√⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉]+)/g
+        /(S_N[12]\b|(?:[A-Za-z][°]?|pK)_\{[^}]+\}|(?:[A-Za-z][°]?|pK)_[A-Za-z0-9/⁺⁻²³¹⁰+-]+|\b(?:Ksp|pKa|Ka)\b|\^\{[^}]+\}|\^[A-Za-z0-9+-]+|\b(?:iii|ii|i)\b|[∈∉⊂⊆⊃⊇∪∩∅∀∃∴∵ℝℕℤℚℂα-ωΑ-Ω∞≤≥≠≈≡∝±∓×÷·→←⇒⇐⇔⇌°∂∇∑∏∫√⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉]+)/g
       );
       for (let tIdx = 0; tIdx < subTokens.length; tIdx++) {
         const tok = subTokens[tIdx];
@@ -396,6 +428,65 @@ function makeTextRuns(
   }
 
   return runs;
+}
+
+/**
+ * Builds paragraph children supporting native Word OMML (`<m:oMath><m:f>`) stacked
+ * fractions (e.g. `\frac{M}{RT}`, `M/RT`, `RT/M`, `+1/2`, `1/2`, `3/2`, `PV/nT`)
+ * alongside Bijoy/Unicode/formula TextRuns.
+ */
+function makeMathAwareParagraphChildren(
+  rawText: string,
+  fontMode: DocxFontMode,
+  opts?: {
+    bold?: boolean;
+    italics?: boolean;
+    size?: number;
+    color?: string;
+    italicizeRoman?: boolean;
+  }
+): Array<TextRun | DocxMath> {
+  if (!rawText) return [];
+  const children: Array<TextRun | DocxMath> = [];
+
+  // Match explicit LaTeX \frac{a}{b} (with optional surrounding $...$) OR common board stacked fractions
+  const fracRegex =
+    /\$?\s*\\frac\{([^{}]+)\}\{([^{}]+)\}\s*\$?|(?<![A-Za-z0-9:/])(M|RT|PV|nRT|P|V|n|1|3|2|5)\/(RT|M|nT|V|P|2|3|4|6)(?![A-Za-z0-9/])/g;
+
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = fracRegex.exec(rawText)) !== null) {
+    if (match.index > lastIndex) {
+      children.push(
+        ...makeTextRuns(rawText.slice(lastIndex, match.index), fontMode, opts)
+      );
+    }
+
+    const rawNum = (match[1] ?? match[3] ?? "").trim();
+    const rawDen = (match[2] ?? match[4] ?? "").trim();
+    const cleanNum = toPlainReadableFormula(rawNum);
+    const cleanDen = toPlainReadableFormula(rawDen);
+
+    children.push(
+      new DocxMath({
+        children: [
+          new MathFraction({
+            numerator: [new MathRun(cleanNum)],
+            denominator: [new MathRun(cleanDen)],
+          }),
+        ],
+      })
+    );
+
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < rawText.length) {
+    children.push(...makeTextRuns(rawText.slice(lastIndex), fontMode, opts));
+  }
+
+  return children;
 }
 
 function makeRichNodes(
@@ -2473,159 +2564,250 @@ export async function buildBookletDocx(
 }
 
 /**
- * Builds an HSC Board-Standard Flat A4 Portrait 2-Column MCQ `.docx`
- * (Unicode or 4-slot Bijoy SutonnyMJ).
- * - Section 1: Full-width Board Header (A4 Portrait)
- * - Section 2: SectionType.CONTINUOUS 2 equal columns with solid separator line,
- *   natural serial order (1 -> 2 -> ...), NO folding/imposition.
+ * Renders a single MCQ item (or an item inside a shared-stem group) as compact,
+ * print-ready HSC Board paragraphs/tables (zero <w:pBdr>, zero <w:u>, <w:noProof/> everywhere).
  */
-export async function buildMcqFlatA4Docx(
-  questionSet: ViewerQuestionSetMeta,
-  questions: ViewerQuestionItem[],
-  options: DocxExportOptions
-): Promise<Document> {
-  const fontMode: DocxFontMode = isEnglishPaper(questionSet, questions)
-    ? "unicode"
-    : options.fontMode;
-  const isTeacher = options.copyMode === "teacher";
-  const mcqQuestions = questions.filter((q) => q.question_type === "MCQ");
-  const activeList = mcqQuestions.length > 0 ? mcqQuestions : questions;
-  const mcqMarks =
-    activeList.length > 0 ? activeList.length : (questionSet.total_marks ?? 0);
+async function buildMcqBoardQuestionNodes(
+  q: ViewerQuestionItem,
+  displayNumber: number,
+  fontMode: DocxFontMode,
+  isEnglish: boolean,
+  isTeacher: boolean,
+  includeStimulus: boolean,
+  baseSize: number,
+  lineTwip: number
+): Promise<Array<Paragraph | Table>> {
+  const nodes: Array<Paragraph | Table> = [];
+  const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const noBorders = {
+    top: noBorder,
+    bottom: noBorder,
+    left: noBorder,
+    right: noBorder,
+    insideHorizontal: noBorder,
+    insideVertical: noBorder,
+  };
 
-  const baseSize = 19; // 9.5pt compact board MCQ typography
-  const marginTwip = 540; // ~9.5mm
-
-  // Section 1: Full-width HSC Board MCQ Header
-  const headerChildren: Array<Paragraph | Table> = [];
-  if (questionSet.institute_name) {
-    headerChildren.push(
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 30 },
-        children: makeTextRuns(questionSet.institute_name, fontMode, {
-          bold: true,
-          size: 21,
-          color: "0F172A",
-        }),
-      })
-    );
+  // Optional individual stimulus & diagram/table/code (when not already rendered by shared group)
+  if (includeStimulus) {
+    const parsedDiag = parseDiagramSafe(q.stimulus_meta?.diagram);
+    let stim = q.stimulus_text ? sanitizeText(q.stimulus_text) : "";
+    if (parsedDiag) {
+      stim = stim.replace(/\[চিত্র যুক্ত করুন[^\]]*\]/g, "").trim();
+      if (parsedDiag.type === "data_table" || parsedDiag.type === "truth_table") {
+        stim = stripMarkdownTables(stim);
+      }
+    }
+    if (stim) {
+      nodes.push(makeStimulusBox(stim, fontMode));
+    }
+    if (parsedDiag) {
+      nodes.push(
+        ...(await buildDocxDiagramNodes(
+          parsedDiag,
+          `diagram-svg-q-${q.id}-stim`,
+          fontMode,
+          2,
+          { compactBooklet: true, stimulusText: stim }
+        ))
+      );
+    }
+    if (Array.isArray(q.prompt_data?.code_blocks)) {
+      for (const cb of q.prompt_data.code_blocks) {
+        if (cb?.code) {
+          nodes.push(makeCodeBlockTable(cb.lang || "code", sanitizeText(cb.code)));
+        }
+      }
+    }
   }
 
-  headerChildren.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 30 },
-      children: makeTextRuns(
-        questionSet.title || "বহুনির্বাচনী অভীক্ষা",
-        fontMode,
-        { bold: true, size: 24, color: "0F172A" }
-      ),
-    })
-  );
+  const numPrefix = isEnglish ? `${displayNumber}. ` : `${toBanglaDigits(displayNumber)}। `;
+  const rawQuestion = q.prompt_data?.question ?? "";
+  const poly = parsePolynomialQuestion(rawQuestion);
+  const opts = Array.isArray(q.prompt_data?.options) ? q.prompt_data.options : [];
+  const hasOptions = opts.length > 0;
+  const engKeyMap: Record<string, string> = { ক: "a", খ: "b", গ: "c", ঘ: "d" };
 
-  const subParts = [
-    options.setCode ? `সেট — ${options.setCode}` : null,
-    questionSet.paper_subject,
-    questionSet.chapter_topic,
-    options.subjectCode?.trim() ? `বিষয় কোড: ${options.subjectCode.trim()}` : null,
-  ].filter(Boolean);
-
-  if (subParts.length > 0) {
-    headerChildren.push(
+  if (poly) {
+    // Polynomial multiple-completion MCQ: intro -> indented italic i., ii., iii. -> closing prompt
+    nodes.push(
       new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 40 },
-        children: makeTextRuns(subParts.join("  •  "), fontMode, {
-          bold: true,
-          size: 20,
-          color: "1E293B",
-        }),
+        spacing: { before: 45, after: 14, line: lineTwip },
+        keepNext: true,
+        keepLines: true,
+        children: makeMathAwareParagraphChildren(
+          `${numPrefix}${poly.intro}`,
+          fontMode,
+          { size: baseSize, color: "000000", italicizeRoman: true }
+        ),
       })
     );
-  }
-
-  const timeStr = questionSet.duration_minutes
-    ? `সময় — ${toBanglaDigits(questionSet.duration_minutes)} মিনিট`
-    : `সময় — ${toBanglaDigits(mcqMarks)} মিনিট`;
-  const marksStr = `পূর্ণমান — ${toBanglaDigits(mcqMarks)}`;
-  const metaLine = [
-    timeStr,
-    isTeacher ? "শিক্ষক কপি (উত্তরসহ)" : null,
-    marksStr,
-  ]
-    .filter(Boolean)
-    .join("   |   ");
-
-  headerChildren.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 40 },
-      border: {
-        top: { style: BorderStyle.SINGLE, size: 4, color: "334155" },
-        bottom: { style: BorderStyle.SINGLE, size: 4, color: "334155" },
-      },
-      children: makeTextRuns(metaLine, fontMode, {
-        bold: true,
-        size: 19,
-        color: "0F172A",
-      }),
-    })
-  );
-
-  headerChildren.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 100 },
-      border: {
-        bottom: { style: BorderStyle.SINGLE, size: 8, color: "0F172A" },
-      },
-      children: makeTextRuns(
-        "[দ্রষ্টব্য: প্রতিটি প্রশ্নের মান ১। সঠিক/সর্বোৎকৃষ্ট উত্তরের বৃত্তটি বল পয়েন্ট কলম দ্বারা সম্পূর্ণ ভরাট করো।]",
-        fontMode,
-        { italics: true, size: 17, color: "334155" }
-      ),
-    })
-  );
-
-  // Section 2: Continuous 2-column MCQ body (natural serial order)
-  const bodyChildren: Array<Paragraph | Table> = [];
-  for (let idx = 0; idx < activeList.length; idx++) {
-    const q = activeList[idx];
-    const gid =
-      typeof q.stimulus_meta?.shared_group_id === "string"
-        ? q.stimulus_meta.shared_group_id
-        : null;
-    const prevGid =
-      idx > 0 &&
-      typeof activeList[idx - 1]?.stimulus_meta?.shared_group_id === "string"
-        ? (activeList[idx - 1].stimulus_meta!.shared_group_id as string)
-        : null;
-    const isSharedStart = Boolean(gid) && gid !== prevGid;
-    const isSharedContinuation = Boolean(gid) && gid === prevGid;
-
-    if (isSharedStart && q.stimulus_text?.trim()) {
-      const label =
-        typeof q.stimulus_meta?.group_label === "string" &&
-        q.stimulus_meta.group_label.trim().length > 0
-          ? q.stimulus_meta.group_label.trim()
-          : `নিচের উদ্দীপকের আলোকে ${toBanglaDigits(idx + 1)} ও ${toBanglaDigits(idx + 2)} নং প্রশ্নের উত্তর দাও:`;
-      bodyChildren.push(
+    for (const st of poly.statements) {
+      nodes.push(
         new Paragraph({
-          spacing: { before: 80, after: 30 },
+          indent: { left: 220 },
+          spacing: { before: 0, after: 10, line: lineTwip },
           keepNext: true,
           keepLines: true,
-          children: makeTextRuns(label, fontMode, {
-            bold: true,
-            size: baseSize - 1,
-            color: "065F46",
+          children: [
+            new TextRun({
+              text: `${st.numeral}. `,
+              font: ENGLISH_MATH_FONT_OBJ,
+              italics: true,
+              size: baseSize,
+              color: "000000",
+              noProof: true,
+            }),
+            ...makeMathAwareParagraphChildren(st.text, fontMode, {
+              size: baseSize,
+              color: "000000",
+              italicizeRoman: true,
+            }),
+          ],
+        })
+      );
+    }
+    if (poly.closing) {
+      nodes.push(
+        new Paragraph({
+          spacing: { before: 12, after: 16, line: lineTwip },
+          keepNext: hasOptions,
+          keepLines: true,
+          children: makeTextRuns(poly.closing, fontMode, {
+            size: baseSize,
+            color: "000000",
           }),
         })
       );
-      bodyChildren.push(makeStimulusBox(sanitizeText(q.stimulus_text), fontMode));
-    } else if (!isSharedContinuation && q.stimulus_text?.trim()) {
-      const parsedDiag = parseDiagramSafe(q.stimulus_meta?.diagram);
-      let stim = sanitizeText(q.stimulus_text);
+    }
+  } else if (rawQuestion) {
+    nodes.push(
+      new Paragraph({
+        spacing: { before: 45, after: 16, line: lineTwip },
+        keepNext: hasOptions,
+        keepLines: true,
+        children: makeMathAwareParagraphChildren(
+          `${numPrefix}${rawQuestion}`,
+          fontMode,
+          { size: baseSize, color: "000000", italicizeRoman: true }
+        ),
+      })
+    );
+  }
+
+  // Smart Option Grid: 2x2 borderless table when all 4 options are compact, else 1x4 vertical list
+  if (hasOptions) {
+    const formatOptLabel = (key: string) =>
+      isEnglish ? `(${engKeyMap[key] ?? key}) ` : `(${key}) `;
+
+    if (shouldUse2x2OptionGrid(opts)) {
+      const makeOptCell = (opt: { key: string; text: string }) =>
+        new TableCell({
+          width: { size: 50, type: WidthType.PERCENTAGE },
+          borders: noBorders,
+          margins: { top: 4, bottom: 6, left: 60, right: 20 },
+          children: [
+            new Paragraph({
+              spacing: { before: 0, after: 0, line: lineTwip },
+              keepLines: true,
+              children: makeMathAwareParagraphChildren(
+                `${formatOptLabel(opt.key)}${opt.text}`,
+                fontMode,
+                { size: baseSize - 1, color: "000000", italicizeRoman: true }
+              ),
+            }),
+          ],
+        });
+
+      nodes.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: noBorders,
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              children: [makeOptCell(opts[0]), makeOptCell(opts[1])],
+            }),
+            new TableRow({
+              cantSplit: true,
+              children: [makeOptCell(opts[2]), makeOptCell(opts[3])],
+            }),
+          ],
+        })
+      );
+    } else {
+      opts.forEach((opt, oIdx) => {
+        nodes.push(
+          new Paragraph({
+            indent: { left: 120 },
+            spacing: {
+              before: 0,
+              after: oIdx === opts.length - 1 ? 26 : 10,
+              line: lineTwip,
+            },
+            keepNext: oIdx < opts.length - 1,
+            keepLines: true,
+            children: makeMathAwareParagraphChildren(
+              `${formatOptLabel(opt.key)}${opt.text}`,
+              fontMode,
+              { size: baseSize - 1, color: "000000", italicizeRoman: true }
+            ),
+          })
+        );
+      });
+    }
+  }
+
+  // Teacher copy ONLY: answer & explanation (student copy has ZERO answer ticks/highlights)
+  if (isTeacher && q.answer_data?.correct_key) {
+    const ansKey = isEnglish
+      ? (engKeyMap[q.answer_data.correct_key] ?? q.answer_data.correct_key)
+      : q.answer_data.correct_key;
+    const ansPrefix = isEnglish ? `Ans: (${ansKey})` : `উত্তর: (${ansKey})`;
+    nodes.push(
+      new Paragraph({
+        indent: { left: 120 },
+        spacing: { before: 8, after: 28, line: lineTwip },
+        keepLines: true,
+        children: makeMathAwareParagraphChildren(
+          `${ansPrefix}${q.answer_data.explanation ? ` — ${q.answer_data.explanation}` : ""}`,
+          fontMode,
+          { size: baseSize - 2, color: "065F46" }
+        ),
+      })
+    );
+  }
+
+  return nodes;
+}
+
+async function buildMcqBoardColumnNodes(
+  blocks: McqBoardBlock[],
+  fontMode: DocxFontMode,
+  isEnglish: boolean,
+  isTeacher: boolean,
+  baseSize: number,
+  lineTwip: number
+): Promise<Array<Paragraph | Table>> {
+  const nodes: Array<Paragraph | Table> = [];
+
+  for (const blk of blocks) {
+    if (blk.kind === "shared_group") {
+      nodes.push(
+        new Paragraph({
+          spacing: { before: 45, after: 14, line: lineTwip },
+          keepNext: true,
+          keepLines: true,
+          children: makeTextRuns(blk.groupLabel, fontMode, {
+            bold: true,
+            size: baseSize - 1,
+            color: "000000",
+          }),
+        })
+      );
+
+      const parsedDiag = parseDiagramSafe(blk.rawDiagram);
+      let stim = blk.stimulusText ? sanitizeText(blk.stimulusText) : "";
       if (parsedDiag) {
         stim = stim.replace(/\[চিত্র যুক্ত করুন[^\]]*\]/g, "").trim();
         if (parsedDiag.type === "data_table" || parsedDiag.type === "truth_table") {
@@ -2633,126 +2815,456 @@ export async function buildMcqFlatA4Docx(
         }
       }
       if (stim) {
-        bodyChildren.push(makeStimulusBox(stim, fontMode));
+        nodes.push(makeStimulusBox(stim, fontMode));
       }
-    }
-
-    if (!isSharedContinuation && parseDiagramSafe(q.stimulus_meta?.diagram)) {
-      bodyChildren.push(
-        ...(await buildDocxDiagramNodes(
-          q.stimulus_meta?.diagram,
-          `diagram-svg-q-${q.id}-stim`,
-          fontMode,
-          2
-        ))
-      );
-    }
-
-    if (q.prompt_data?.question) {
-      bodyChildren.push(
-        new Paragraph({
-          spacing: { before: 70, after: 25 },
-          keepNext: true,
-          keepLines: true,
-          children: makeTextRuns(
-            `${toBanglaDigits(idx + 1)}। ${q.prompt_data.question}`,
+      if (parsedDiag) {
+        nodes.push(
+          ...(await buildDocxDiagramNodes(
+            parsedDiag,
+            `diagram-svg-${blk.id}`,
             fontMode,
-            { bold: true, size: baseSize }
-          ),
-        })
-      );
-    }
-
-    if (Array.isArray(q.prompt_data?.options) && q.prompt_data.options.length > 0) {
-      const opts = q.prompt_data.options;
-      const allShort =
-        opts.length === 4 && opts.every((o) => o.text.trim().length <= 24);
-
-      if (allShort) {
-        bodyChildren.push(
-          new Paragraph({
-            indent: { left: 120 },
-            spacing: { after: 15 },
-            keepNext: true,
-            keepLines: true,
-            children: makeTextRuns(
-              `(${opts[0].key}) ${opts[0].text}    (${opts[1].key}) ${opts[1].text}`,
-              fontMode,
-              { size: baseSize - 1 }
-            ),
-          }),
-          new Paragraph({
-            indent: { left: 120 },
-            spacing: { after: 40 },
-            keepLines: true,
-            children: makeTextRuns(
-              `(${opts[2].key}) ${opts[2].text}    (${opts[3].key}) ${opts[3].text}`,
-              fontMode,
-              { size: baseSize - 1 }
-            ),
-          })
+            2,
+            { compactBooklet: true, stimulusText: stim }
+          ))
         );
-      } else {
-        opts.forEach((opt, oIdx) => {
-          bodyChildren.push(
-            new Paragraph({
-              indent: { left: 120 },
-              spacing: { after: oIdx === opts.length - 1 ? 40 : 15 },
-              keepNext: oIdx < opts.length - 1,
-              keepLines: true,
-              children: makeTextRuns(`(${opt.key}) ${opt.text}`, fontMode, {
-                size: baseSize - 1,
-              }),
-            })
-          );
-        });
       }
-    }
 
-    if (isTeacher && q.answer_data?.correct_key) {
-      bodyChildren.push(
-        new Paragraph({
-          indent: { left: 120 },
-          spacing: { after: 45 },
-          keepLines: true,
-          children: makeTextRuns(
-            `উত্তর: (${q.answer_data.correct_key})${q.answer_data.explanation ? ` — ${q.answer_data.explanation}` : ""}`,
+      for (const item of blk.items) {
+        nodes.push(
+          ...(await buildMcqBoardQuestionNodes(
+            item.question,
+            item.displayNumber,
             fontMode,
-            { size: baseSize - 2, color: "065F46" }
-          ),
-        })
+            isEnglish,
+            isTeacher,
+            false,
+            baseSize,
+            lineTwip
+          ))
+        );
+      }
+    } else {
+      nodes.push(
+        ...(await buildMcqBoardQuestionNodes(
+          blk.question,
+          blk.displayNumber,
+          fontMode,
+          isEnglish,
+          isTeacher,
+          true,
+          baseSize,
+          lineTwip
+        ))
       );
     }
   }
 
-  const pageFooter = new Footer({
-    children: [
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        border: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-        },
-        children: [
-          ...makeTextRuns("— ", fontMode, { size: 17, color: "475569" }),
-          new TextRun({
-            children: [PageNumber.CURRENT],
-            font: fontMode === "bijoy" ? BIJOY_FONT_OBJ : UNICODE_FONT_OBJ,
-            size: fontMode === "bijoy" ? 19 : 17,
-            color: "475569",
-          }),
-          ...makeTextRuns(" —", fontMode, {
-            size: 17,
-            color: "475569",
+  if (nodes.length === 0) {
+    nodes.push(new Paragraph({ children: [] }));
+  }
+
+  return nodes;
+}
+
+/**
+ * Builds an authentic HSC Board 1-Sheet Double-Sided A4 Portrait 2-Column MCQ `.docx`
+ * (Unicode or 4-slot Bijoy SutonnyMJ — universal across all 7 HSC subjects):
+ * - Page 1 (Front): Full-width Board Header (with <w:tcBorders> Subject Code & Set boxes,
+ *   zero <w:pBdr>) + balanced 2-column body (typically Q1–Q11 for 25 MCQs).
+ * - Page 2 (Back): NO header + balanced 2-column body (typically Q12–Q25 for 25 MCQs).
+ * - Zero Page 3, zero blank pages, zero watermarks, zero answer ticks on student copy,
+ *   zero "পর পৃষ্ঠা দ্রষ্টব্য"/"অ. পৃ. দ্র." by default (`showNextPageNote` defaults to false).
+ */
+export async function buildMcqFlatA4Docx(
+  questionSet: ViewerQuestionSetMeta,
+  questions: ViewerQuestionItem[],
+  options: DocxExportOptions
+): Promise<Document> {
+  const englishPaper = isEnglishPaper(questionSet, questions);
+  const fontMode: DocxFontMode = englishPaper ? "unicode" : options.fontMode;
+  const isTeacher = options.copyMode === "teacher";
+  const mcqQuestions = questions.filter((q) => q.question_type === "MCQ");
+  const activeList = mcqQuestions.length > 0 ? mcqQuestions : questions;
+  const mcqMarks =
+    activeList.length > 0 ? activeList.length : (questionSet.total_marks ?? 0);
+
+  // Compact board typography (~9pt body, ~1.12 line spacing) so 25 MCQs fit cleanly on 2 A4 Portrait pages
+  const baseSize = 18; // 9pt (SutonnyMJ gets +2 = 10pt automatically)
+  const lineTwip = 216; // ~1.12x line spacing
+  const marginTwip = 595; // ~10.5mm A4 Portrait margins
+  const a4WidthTwip = 11906; // 210mm
+  const a4HeightTwip = 16838; // 297mm
+  const usableWidthTwip = a4WidthTwip - marginTwip * 2;
+  const halfColTwip = Math.floor(usableWidthTwip / 2);
+  const gutterHalfTwip = 185; // ~6.5mm total center column gap
+
+  const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const thinBlack = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
+  const hairlineDivider = { style: BorderStyle.SINGLE, size: 4, color: "94A3B8" };
+  const boxBorders = {
+    top: thinBlack,
+    bottom: thinBlack,
+    left: thinBlack,
+    right: thinBlack,
+  };
+  const noBorders = {
+    top: noBorder,
+    bottom: noBorder,
+    left: noBorder,
+    right: noBorder,
+    insideHorizontal: noBorder,
+    insideVertical: noBorder,
+  };
+
+  // Build Page 1 Full-Width Authentic HSC Board MCQ Header (ZERO <w:pBdr>!)
+  const page1HeaderNodes: Array<Paragraph | Table> = [];
+
+  // 1. Optional Top 3-Column Strip (Institute/Board short name | Center code | Year/Serial)
+  const instName = questionSet.institute_name?.trim() || "";
+  const yearMatch = (questionSet.title ?? "").match(/20\d{2}|২০\d{2}/);
+  const yearStr = yearMatch
+    ? englishPaper
+      ? yearMatch[0]
+      : toBanglaDigits(yearMatch[0])
+    : "";
+  if (instName || yearStr) {
+    page1HeaderNodes.push(
+      new Table({
+        width: { size: usableWidthTwip, type: WidthType.DXA },
+        layout: TableLayoutType.FIXED,
+        columnWidths: [
+          Math.floor(usableWidthTwip * 0.42),
+          Math.floor(usableWidthTwip * 0.28),
+          usableWidthTwip -
+            Math.floor(usableWidthTwip * 0.42) -
+            Math.floor(usableWidthTwip * 0.28),
+        ],
+        borders: noBorders,
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                borders: noBorders,
+                margins: { top: 0, bottom: 15, left: 0, right: 20 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.LEFT,
+                    spacing: { before: 0, after: 0 },
+                    children: makeTextRuns(instName, fontMode, {
+                      bold: true,
+                      size: baseSize - 1,
+                      color: "000000",
+                    }),
+                  }),
+                ],
+              }),
+              new TableCell({
+                borders: noBorders,
+                margins: { top: 0, bottom: 15, left: 10, right: 10 },
+                children: [new Paragraph({ children: [] })],
+              }),
+              new TableCell({
+                borders: noBorders,
+                margins: { top: 0, bottom: 15, left: 20, right: 0 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: makeTextRuns(yearStr, fontMode, {
+                      bold: true,
+                      size: baseSize - 1,
+                      color: "000000",
+                    }),
+                  }),
+                ],
+              }),
+            ],
           }),
         ],
+      })
+    );
+  }
+
+  // 2. Central Board Title + Subject/Paper/Time/Marks alongside Right-Side Subject Code & Set Boxes
+  const rawCodeDigits = (options.subjectCode ?? "").trim().replace(/\s+/g, "");
+  const codeChars = rawCodeDigits
+    ? (englishPaper ? rawCodeDigits : toBanglaDigits(rawCodeDigits))
+        .slice(0, 3)
+        .split("")
+    : [];
+  while (codeChars.length > 0 && codeChars.length < 3) {
+    codeChars.unshift(englishPaper ? "0" : "০");
+  }
+  const setLetter = (options.setCode ?? "").trim();
+
+  const rightBoxChildren: Array<Paragraph | Table> = [];
+  if (codeChars.length === 3) {
+    rightBoxChildren.push(
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        borders: noBorders,
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                width: { size: 49, type: WidthType.PERCENTAGE },
+                borders: noBorders,
+                margins: { top: 10, bottom: 10, left: 0, right: 20 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: makeTextRuns(
+                      englishPaper ? "Sub. Code :" : "বিষয় কোড :",
+                      fontMode,
+                      { bold: true, size: baseSize - 2, color: "000000" }
+                    ),
+                  }),
+                ],
+              }),
+              ...codeChars.map(
+                (digit) =>
+                  new TableCell({
+                    width: { size: 17, type: WidthType.PERCENTAGE },
+                    borders: boxBorders,
+                    margins: { top: 10, bottom: 10, left: 15, right: 15 },
+                    children: [
+                      new Paragraph({
+                        alignment: AlignmentType.CENTER,
+                        spacing: { before: 0, after: 0 },
+                        children: makeTextRuns(digit, fontMode, {
+                          bold: true,
+                          size: baseSize - 2,
+                          color: "000000",
+                        }),
+                      }),
+                    ],
+                  })
+              ),
+            ],
+          }),
+        ],
+      })
+    );
+  }
+
+  if (setLetter) {
+    rightBoxChildren.push(
+      new Paragraph({ spacing: { before: 15, after: 0 }, children: [] }),
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        borders: noBorders,
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                width: { size: 76, type: WidthType.PERCENTAGE },
+                borders: noBorders,
+                margins: { top: 10, bottom: 10, left: 0, right: 20 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: makeTextRuns(
+                      englishPaper ? "Set :" : "সেট :",
+                      fontMode,
+                      { bold: true, size: baseSize - 2, color: "000000" }
+                    ),
+                  }),
+                ],
+              }),
+              new TableCell({
+                width: { size: 24, type: WidthType.PERCENTAGE },
+                borders: boxBorders,
+                margins: { top: 10, bottom: 10, left: 15, right: 15 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 0 },
+                    children: makeTextRuns(setLetter, fontMode, {
+                      bold: true,
+                      size: baseSize - 1,
+                      color: "000000",
+                    }),
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      })
+    );
+  }
+
+  if (rightBoxChildren.length === 0) {
+    rightBoxChildren.push(new Paragraph({ children: [] }));
+  }
+
+  const centerTitleChildren: Paragraph[] = [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 0, after: 12 },
+      children: makeTextRuns(
+        englishPaper ? "Multiple Choice Questions" : "বহুনির্বাচনি অভীক্ষা",
+        fontMode,
+        { bold: true, size: baseSize + 4, color: "000000" }
+      ),
+    }),
+  ];
+
+  if (questionSet.paper_subject) {
+    centerTitleChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 0, after: 12 },
+        children: makeTextRuns(questionSet.paper_subject, fontMode, {
+          bold: true,
+          size: baseSize + 2,
+          color: "000000",
+        }),
+      })
+    );
+  }
+  if (questionSet.chapter_topic) {
+    centerTitleChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 0, after: 12 },
+        children: makeTextRuns(`[${questionSet.chapter_topic}]`, fontMode, {
+          size: baseSize - 2,
+          color: "000000",
+        }),
+      })
+    );
+  }
+
+  const mins = questionSet.duration_minutes || mcqMarks;
+  const timeLine = englishPaper
+    ? `Time — ${mins} minutes`
+    : `সময়—${toBanglaDigits(mins)} মিনিট`;
+  const marksLine = englishPaper
+    ? `Full Marks — ${mcqMarks}${isTeacher ? " (Teacher Copy)" : ""}`
+    : `পূর্ণমান—${toBanglaDigits(mcqMarks)}${isTeacher ? " (শিক্ষক কপি)" : ""}`;
+
+  centerTitleChildren.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 6, after: 8 },
+      children: makeTextRuns(timeLine, fontMode, {
+        bold: true,
+        size: baseSize - 1,
+        color: "000000",
       }),
-    ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 0, after: 12 },
+      children: makeTextRuns(marksLine, fontMode, {
+        bold: true,
+        size: baseSize - 1,
+        color: "000000",
+      }),
+    })
+  );
+
+  const sideColW = Math.floor(usableWidthTwip * 0.25);
+  const centerColW = usableWidthTwip - sideColW * 2;
+  page1HeaderNodes.push(
+    new Table({
+      width: { size: usableWidthTwip, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [sideColW, centerColW, sideColW],
+      borders: noBorders,
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              borders: noBorders,
+              children: [new Paragraph({ children: [] })],
+            }),
+            new TableCell({
+              borders: noBorders,
+              children: centerTitleChildren,
+            }),
+            new TableCell({
+              borders: noBorders,
+              children: rightBoxChildren,
+            }),
+          ],
+        }),
+      ],
+    })
+  );
+
+  // 3. Official HSC Board MCQ Instruction Block + No-Marking Warning (ZERO <w:pBdr>!)
+  const instructionText = englishPaper
+    ? "[Note: Fill in the circle of the correct/most appropriate answer on the supplied OMR sheet with a black ballpoint pen. Each question carries 1 mark.]"
+    : "[দ্রষ্টব্য: সরবরাহকৃত বহুনির্বাচনি অভীক্ষার উত্তরপত্রে প্রশ্নের ক্রমিক নম্বরের বিপরীতে প্রদত্ত বর্ণসম্বলিত বৃত্তসমূহ হতে সঠিক/সর্বোৎকৃষ্ট উত্তরের বৃত্তটি বল পয়েন্ট কলম দ্বারা সম্পূর্ণ ভরাট কর। প্রতিটি প্রশ্নের মান ১।]";
+  const warningText = englishPaper
+    ? "Do not put any mark or sign on the question paper."
+    : "প্রশ্নপত্রে কোনো প্রকার দাগ/চিহ্ন দেয়া যাবে না।";
+
+  page1HeaderNodes.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 15, after: 15, line: lineTwip },
+      children: makeTextRuns(instructionText, fontMode, {
+        size: baseSize - 2,
+        color: "000000",
+      }),
+    }),
+    new Table({
+      width: { size: usableWidthTwip, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [usableWidthTwip],
+      borders: {
+        top: noBorder,
+        left: noBorder,
+        right: noBorder,
+        bottom: thinBlack,
+        insideHorizontal: noBorder,
+        insideVertical: noBorder,
+      },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              borders: {
+                top: noBorder,
+                left: noBorder,
+                right: noBorder,
+                bottom: thinBlack,
+              },
+              margins: { top: 0, bottom: 35, left: 0, right: 0 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: 0, after: 0 },
+                  children: makeTextRuns(warningText, fontMode, {
+                    bold: true,
+                    size: baseSize - 1,
+                    color: "000000",
+                  }),
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+    new Paragraph({ spacing: { before: 0, after: 35 }, children: [] })
+  );
+
+  // Paginate MCQs into exact 2 A4 Portrait pages (Page 1: Header + Q1..Q11, Page 2: Q12..Q25)
+  const { pages } = paginateMcqBoard2Page(activeList, {
+    includeAnswers: isTeacher,
+    isEnglish: englishPaper,
   });
 
   const a4PortraitPageProps = {
     size: {
-      width: 11906, // 210mm A4 Portrait width
-      height: 16838, // 297mm A4 Portrait height
+      width: a4WidthTwip,
+      height: a4HeightTwip,
       orientation: PageOrientation.PORTRAIT,
     },
     margin: {
@@ -2763,31 +3275,88 @@ export async function buildMcqFlatA4Docx(
     },
   };
 
+  const sections = [];
+  for (const page of pages) {
+    const leftNodes = await buildMcqBoardColumnNodes(
+      page.leftColumn,
+      fontMode,
+      englishPaper,
+      isTeacher,
+      baseSize,
+      lineTwip
+    );
+    const rightNodes = await buildMcqBoardColumnNodes(
+      page.rightColumn,
+      fontMode,
+      englishPaper,
+      isTeacher,
+      baseSize,
+      lineTwip
+    );
+
+    const twoColBodyTable = new Table({
+      width: { size: usableWidthTwip, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [halfColTwip, usableWidthTwip - halfColTwip],
+      borders: noBorders,
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              width: { size: halfColTwip, type: WidthType.DXA },
+              borders: {
+                top: noBorder,
+                bottom: noBorder,
+                left: noBorder,
+                right: hairlineDivider,
+              },
+              margins: { top: 0, bottom: 0, left: 0, right: gutterHalfTwip },
+              children: leftNodes,
+            }),
+            new TableCell({
+              width: {
+                size: usableWidthTwip - halfColTwip,
+                type: WidthType.DXA,
+              },
+              borders: noBorders,
+              margins: { top: 0, bottom: 0, left: gutterHalfTwip, right: 0 },
+              children: rightNodes,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const sectionChildren: Array<Paragraph | Table> =
+      page.pageNumber === 1
+        ? [...page1HeaderNodes, twoColBodyTable]
+        : [twoColBodyTable];
+
+    if (options.showNextPageNote && page.pageNumber < pages.length) {
+      sectionChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.RIGHT,
+          spacing: { before: 40, after: 0 },
+          children: makeTextRuns("[পর পৃষ্ঠা দ্রষ্টব্য]", fontMode, {
+            italics: true,
+            size: baseSize - 2,
+            color: "000000",
+          }),
+        })
+      );
+    }
+
+    sections.push({
+      properties: {
+        page: a4PortraitPageProps,
+      },
+      children: sectionChildren,
+    });
+  }
+
   return new Document({
     styles: NO_SPELLCHECK_DOC_STYLES,
-    sections: [
-      {
-        properties: {
-          page: a4PortraitPageProps,
-        },
-        footers: { default: pageFooter },
-        children: headerChildren,
-      },
-      {
-        properties: {
-          type: SectionType.CONTINUOUS,
-          page: a4PortraitPageProps,
-          column: {
-            count: 2,
-            equalWidth: true,
-            space: 360,
-            separate: true,
-          },
-        },
-        footers: { default: pageFooter },
-        children: bodyChildren,
-      },
-    ],
+    sections,
   });
 }
 
