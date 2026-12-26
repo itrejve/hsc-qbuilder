@@ -2,7 +2,29 @@
 
 import { Molecule } from "openchemlib";
 import { formatChemAndSubscripts } from "@/lib/content/normalize";
-import type { OrganicReactionDiagram } from "@/lib/types/diagram";
+import {
+  formatReagentLabel,
+  renderApparatusSvgString,
+  repairOrganicSmiles,
+  sanitizeOrganicCaption,
+} from "@/lib/export/chemistry-apparatus-svg-string";
+import type {
+  OrganicReactionDiagram,
+  QuestionDiagram,
+} from "@/lib/types/diagram";
+
+// Valid 1x1 white PNG (used only in non-browser Node.js unit test environments when Canvas is unavailable)
+const NODE_PLACEHOLDER_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+function getNodeFallbackPng(width: number, height: number): PngImageData | null {
+  if (typeof Buffer === "undefined") return null;
+  return {
+    data: new Uint8Array(Buffer.from(NODE_PLACEHOLDER_PNG_BASE64, "base64")),
+    width,
+    height,
+  };
+}
 
 export interface PngImageData {
   data: Uint8Array;
@@ -156,6 +178,29 @@ async function loadSvgAsImage(svgString: string): Promise<HTMLImageElement | nul
 }
 
 /**
+ * Renders chemistry apparatus (`gas_container`, `titration_setup`, `electrolysis_cell`,
+ * `galvanic_cell`) or `logic_circuit` directly from its structured spec into a crisp 2x PNG
+ * WITHOUT requiring the SVG to be mounted in the DOM.
+ */
+export async function renderApparatusDiagramToPng(
+  diagram: QuestionDiagram,
+  maxWidth = 440
+): Promise<PngImageData | null> {
+  const rendered = renderApparatusSvgString(diagram);
+  if (!rendered) return null;
+
+  const ratio = rendered.width > maxWidth ? maxWidth / rendered.width : 1;
+  const targetW = Math.max(80, Math.round(rendered.width * ratio));
+  const targetH = Math.max(60, Math.round(rendered.height * ratio));
+
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return getNodeFallbackPng(targetW, targetH);
+  }
+
+  return svgStringToPng(rendered.svg, targetW, targetH, 2);
+}
+
+/**
  * Renders an entire organic reaction step (reactants + '+' + arrow with Bengali/English
  * conditions + products + molecule labels) into ONE crisp 2x composite PNG so Bijoy
  * Word (.docx) files never contain broken Unicode Bengali text between molecule images.
@@ -163,7 +208,8 @@ async function loadSvgAsImage(svgString: string): Promise<HTMLImageElement | nul
 export async function renderOrganicReactionStepToPng(
   step: OrganicReactionDiagram["steps"][number],
   stepLabel?: string,
-  maxWidth = 440
+  maxWidth = 440,
+  context?: { stimulusText?: string | null; subQuestionsText?: string | null }
 ): Promise<PngImageData | null> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return null;
@@ -217,11 +263,17 @@ export async function renderOrganicReactionStepToPng(
     let cursorX = padX;
 
     const drawMolecule = async (
-      mol: OrganicReactionDiagram["steps"][number]["reactants"][number]
+      mol: OrganicReactionDiagram["steps"][number]["reactants"][number],
+      isProduct: boolean
     ) => {
       let drawn = false;
+      const repairedSmiles = repairOrganicSmiles(
+        mol.smiles,
+        mol.formula,
+        mol.label
+      );
       try {
-        const parsed = Molecule.fromSmiles(mol.smiles.trim());
+        const parsed = Molecule.fromSmiles(repairedSmiles);
         if (parsed && parsed.getAllAtoms() > 0) {
           const svg = parsed.toSVG(molW, molH, undefined, {
             suppressChiralText: true,
@@ -246,13 +298,15 @@ export async function renderOrganicReactionStepToPng(
         ctx.font = `700 13px "Times New Roman", serif`;
         ctx.textAlign = "center";
         ctx.fillText(
-          formatChemAndSubscripts(mol.formula || mol.smiles),
+          formatChemAndSubscripts(mol.formula || repairedSmiles),
           cursorX + molW / 2,
           midY + 4
         );
       }
 
-      const caption = mol.label || (mol.formula ? formatChemAndSubscripts(mol.formula) : "");
+      const caption = isProduct
+        ? sanitizeOrganicCaption(mol, context)
+        : mol.label || (mol.formula ? formatChemAndSubscripts(mol.formula) : "");
       if (caption) {
         ctx.fillStyle = "#1E293B";
         ctx.font = `600 11px ${fontFamily}`;
@@ -271,7 +325,7 @@ export async function renderOrganicReactionStepToPng(
         ctx.fillText("+", cursorX + plusW / 2, midY + 6);
         cursorX += plusW;
       }
-      await drawMolecule(step.reactants[i]);
+      await drawMolecule(step.reactants[i], false);
     }
 
     // Draw arrow + top/bottom conditions
@@ -303,7 +357,7 @@ export async function renderOrganicReactionStepToPng(
       ctx.font = `600 10.5px ${fontFamily}`;
       ctx.textAlign = "center";
       ctx.fillText(
-        formatChemAndSubscripts(step.arrow_top),
+        formatReagentLabel(step.arrow_top),
         arrowMid,
         midY - 10,
         arrowW - 6
@@ -314,7 +368,7 @@ export async function renderOrganicReactionStepToPng(
       ctx.font = `500 10.5px ${fontFamily}`;
       ctx.textAlign = "center";
       ctx.fillText(
-        formatChemAndSubscripts(step.arrow_bottom),
+        formatReagentLabel(step.arrow_bottom),
         arrowMid,
         midY + 18,
         arrowW - 6
@@ -331,7 +385,7 @@ export async function renderOrganicReactionStepToPng(
         ctx.fillText("+", cursorX + plusW / 2, midY + 6);
         cursorX += plusW;
       }
-      await drawMolecule(step.products[i]);
+      await drawMolecule(step.products[i], true);
     }
 
     const pngBlob = await new Promise<Blob | null>((resolve) =>

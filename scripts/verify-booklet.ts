@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
 import { Packer } from "docx";
+import { Molecule } from "openchemlib";
 import type {
   ViewerQuestionItem,
   ViewerQuestionSetMeta,
@@ -12,6 +13,12 @@ import {
   toBanglaDigits,
 } from "@/lib/export/booklet-imposition";
 import { buildBookletPagesEstimated } from "@/lib/export/booklet-paginator";
+import {
+  formatReagentLabel,
+  renderApparatusSvgString,
+  repairOrganicSmiles,
+  sanitizeOrganicCaption,
+} from "@/lib/export/chemistry-apparatus-svg-string";
 import {
   buildBookletDocx,
   buildMcqFlatA4Docx,
@@ -451,14 +458,20 @@ async function runDocxBookletVerification() {
   const page1Questions = hmPack.paddedPages[0].blocks.filter(
     (b) => b.kind === "question"
   );
-  assert.ok(
-    page1Questions.length >= 3,
-    `Expected at least 3 CQs (Q1, Q2, Q3) on Page 1, got ${page1Questions.length}`
+  assert.equal(
+    page1Questions.length,
+    1,
+    `Expected 1 CQ per page on a4_fold 8-CQ booklet (Page 1: Header + CQ 1), got ${page1Questions.length}`
   );
   assert.equal(
     hmPack.paddedPages.length,
-    4,
-    `Expected 8 Higher Math CQs to pack into 4 booklet pages (1 A4 sheet), got ${hmPack.paddedPages.length}`
+    8,
+    `Expected 8 CQs on a4_fold to pack into exactly 8 booklet pages (2 A4 sheets, 0 blank pages), got ${hmPack.paddedPages.length}`
+  );
+  assert.equal(
+    hmPack.paddedPages.filter((p) => p.isBlankFiller).length,
+    0,
+    "Expected 0 blank filler pages in 8-CQ a4_fold booklet"
   );
 
   const hmDoc = await buildBookletDocx(hmMeta, hmCqs, {
@@ -498,9 +511,145 @@ async function runDocxBookletVerification() {
   assert.equal(pBdrTags.length, 0, `Expected 0 unnecessary <w:pBdr> tags, found ${pBdrTags.length}`);
   assert.ok(noProofTags.length > 20, `Expected <w:noProof/> on Bijoy runs, found ${noProofTags.length}`);
   assert.ok(stylesXml.includes("<w:noProof"), "Expected <w:noProof/> in word/styles.xml defaults");
+  // Verify ZERO "রাফ কাজের জন্য" and ZERO "অ. পৃ. দ্র." / "A. c…."
+  assert.equal(hmXml.includes("রাফ কাজের জন্য"), false, 'No "রাফ কাজের জন্য" allowed');
+  assert.equal(hmXml.includes("অ. পৃ. দ্র."), false, 'No "অ. পৃ. দ্র." allowed');
+  assert.equal(hmXml.includes("A. c"), false, 'No Bijoy "অ. পৃ. দ্র." allowed');
 
   console.log(
-    `  PASS Higher Math 8-CQ: Page 1 has ${page1Questions.length} CQs, ${superMatches.length} Word superscripts OK, 0 <w:u>, 0 <w:pBdr>, ${noProofTags.length} <w:noProof/> runs OK!`
+    `  PASS Higher Math 8-CQ: 8 pages (2 A4 sheets, 1 CQ/page, 0 blank), ${superMatches.length} Word superscripts OK, 0 <w:u>, 0 <w:pBdr>, ${noProofTags.length} <w:noProof/> runs OK!`
+  );
+
+  // D. Chemistry 8-CQ Apparatus PNG Embedding, Organic Double Bond, Reagent Subscripts & Bijoy Chemical Subscripts
+  console.log("\n=== 5. Chemistry 8-CQ Apparatus PNGs, Organic Double Bond, Subscripts & Spelling ===");
+  const chemCqs: ViewerQuestionItem[] = [
+    {
+      ...dummyCqQuestions[0],
+      id: "chem-q1",
+      position: 1,
+      stimulus_text: "পাত্র A-তে N₂ এবং পাত্র B-তে O₂ গ্যাস রাখা আছে। স্টপকক খুলে দিলে মিশ্রণ হয় -> মোট চাপ নির্ণয় করো।",
+      stimulus_meta: {
+        diagram: {
+          type: "gas_container",
+          title: "দুটি গ্যাস পাত্র ও স্টপকক",
+          connected_stopcock: true,
+          stopcock_label: "স্টপকক",
+          containers: [
+            { id: "A", gas_name: "N2", pressure: "1.5 atm", volume: "2 L", temperature: "27°C" },
+            { id: "B", gas_name: "O2", pressure: "2.0 atm", volume: "3 L", temperature: "27°C" },
+          ],
+        },
+      },
+    },
+    ...dummyCqQuestions.slice(1, 4),
+    {
+      ...dummyCqQuestions[4],
+      id: "chem-q5",
+      position: 5,
+      stimulus_text: "ব্যুরেট থেকে 0.1 M H₂SO₄ দ্রবণ কনিক্যাল ফ্লাস্কে নেওয়া হলো।",
+      stimulus_meta: {
+        diagram: {
+          type: "titration_setup",
+          title: "অম্ল-ক্ষার টাইট্রেশন",
+          burette_solution: "H2SO4",
+          burette_molarity: "0.1 M",
+          burette_volume: "20 mL",
+          flask_solution: "Na2CO3",
+          flask_volume: "25 mL",
+          indicator: "মিথাইল অরেঞ্জ",
+        },
+      },
+    },
+    dummyCqQuestions[5],
+    {
+      ...dummyCqQuestions[6],
+      id: "chem-q7",
+      position: 7,
+      stimulus_text: "গলিত NaCl এর তড়িৎ বিশ্লেষণ করা হলো।",
+      stimulus_meta: {
+        diagram: {
+          type: "electrolysis_cell",
+          title: "তড়িৎ বিশ্লেষণ কোষ",
+          anode_label: "অ্যানোড (+)",
+          cathode_label: "ক্যাথোড (-)",
+          electrolyte: "গলিত NaCl",
+        },
+      },
+    },
+    {
+      ...dummyCqQuestions[7],
+      id: "chem-q8",
+      position: 8,
+      stimulus_text: "Zn²⁺ এবং Cu²⁺ দ্রবণ নিয়ে ড্যানিয়েল কোষ তৈরি করা হলো। প্রমাণ বিভব E°cell = +1.10 V।",
+      stimulus_meta: {
+        diagram: {
+          type: "galvanic_cell",
+          title: "ড্যানিয়েল কোষ",
+          anode_metal: "Zn",
+          anode_solution: "ZnSO4",
+          cathode_metal: "Cu",
+          cathode_solution: "CuSO4",
+          salt_bridge: "KCl",
+        },
+      },
+    },
+  ];
+
+  // 5a. Verify pure vector SVG builder for all 4 apparatus types
+  for (const idx of [0, 4, 6, 7]) {
+    const diag = chemCqs[idx].stimulus_meta?.diagram as Parameters<typeof renderApparatusSvgString>[0];
+    const svgRes = renderApparatusSvgString(diag);
+    assert.ok(svgRes && svgRes.svg.includes("<svg"), `Expected valid SVG for CQ ${idx + 1}`);
+    assert.equal(svgRes.svg.includes("ব্যুরেট"), false, 'Must use "বুরেট", never "ব্যুরেট"');
+  }
+
+  // 5b. Verify Chemistry 8-CQ Bijoy Booklet embeds real PNG images (<a:blip), native subscripts, -> to →, and বুরেট
+  const chemDoc = await buildBookletDocx(dummyMeta, chemCqs, {
+    fontMode: "bijoy",
+    copyMode: "student",
+    columns: 1,
+    bookletPreset: "a4_fold",
+  });
+  const chemBuf = await Packer.toBuffer(chemDoc);
+  const chemXml = readZipEntryUtf8(chemBuf, "word/document.xml") ?? "";
+  const blipCount = (chemXml.match(/<a:blip\b/g) ?? []).length;
+  assert.ok(
+    blipCount >= 4,
+    `Expected >= 4 embedded PNG images (<a:blip>) for CQ 1/5/7/8 apparatus, found ${blipCount}`
+  );
+  assert.equal(chemXml.includes("->"), false, 'Raw ASCII "->" must be converted to "→"');
+  assert.equal(chemXml.includes("ব্যুরেট"), false, '"ব্যুরেট" must be normalized to "বুরেট"');
+  assert.equal(chemXml.includes("N₂"), false, 'Unicode subscript "N₂" must use native Word <w:vertAlign w:val="subscript"/>');
+  assert.equal(chemXml.includes("Zn²⁺"), false, 'Unicode superscript "Zn²⁺" must use native Word <w:vertAlign w:val="superscript"/>');
+  assert.ok(chemXml.includes('w:val="subscript"'), "Expected native Word subscript <w:vertAlign>");
+  assert.ok(chemXml.includes('w:val="superscript"'), "Expected native Word superscript <w:vertAlign>");
+
+  // 5c. Verify Organic Reaction double bond repair (propene CC=C), reagent HNO₃ + H₂SO₄, and answer-leak guard
+  const repairedPropene = repairOrganicSmiles("CCC", "CH3-CH=CH2", "প্রোপিন");
+  assert.equal(repairedPropene, "CC=C", `Expected propene SMILES "CC=C", got "${repairedPropene}"`);
+  const propeneMol = Molecule.fromSmiles(repairedPropene);
+  assert.equal(propeneMol.getBondOrder(0) === 2 || propeneMol.getBondOrder(1) === 2, true, "Propene molecule must contain a double bond (order 2)");
+
+  const repairedAlkyne = repairOrganicSmiles("CCC", "CH3-C≡CH", "প্রোপাইন");
+  assert.equal(repairedAlkyne, "CC#C", `Expected propyne SMILES "CC#C", got "${repairedAlkyne}"`);
+  const propyneMol = Molecule.fromSmiles(repairedAlkyne);
+  assert.equal(propyneMol.getBondOrder(0) === 3 || propyneMol.getBondOrder(1) === 3, true, "Propyne molecule must contain a triple bond (order 3)");
+
+  const cleanReagent = formatReagentLabel("HNO_3 + H_2SO_4, 60°C");
+  assert.equal(cleanReagent.includes("_"), false, `Raw underscore leaked in reagent: ${cleanReagent}`);
+  assert.ok(cleanReagent.includes("HNO₃") && cleanReagent.includes("H₂SO₄"), `Expected HNO₃ + H₂SO₄, got ${cleanReagent}`);
+
+  const safeCaption = sanitizeOrganicCaption(
+    { smiles: "CCC(=O)O", formula: "CH3CH2COOH", label: "প্রোপানয়িক এসিড" },
+    {
+      stimulusText: "যৌগ X-কে জারিত করলে এসিড উৎপন্ন হয়।",
+      subQuestionsText: "গ) যৌগ X শনাক্ত করো এবং বিক্রিয়া লেখো।",
+    }
+  );
+  assert.equal(safeCaption.includes("প্রোপানয়িক"), false, `Answer leaked in organic caption: ${safeCaption}`);
+
+  console.log(
+    `  PASS Chemistry 8-CQ: ${blipCount} embedded apparatus PNGs OK, native Word sub/sup OK, propene double-bond (CC=C) & propyne triple-bond (CC#C) OK, HNO₃ + H₂SO₄ OK, answer-leak guard OK!`
   );
 
   console.log("\nALL BOOKLET & MCQ FLAT A4 CHECKS PASSED!");

@@ -475,10 +475,7 @@ function BookletPanel({
   const densityCfg = BOOKLET_DENSITIES[density];
   const effectiveFontPt =
     preset.id === "a4_fold" ? densityCfg.fontSizePt : densityCfg.fontSizePt + 1;
-  const showTurnOver =
-    page && !page.isBlankFiller && page.pageNumber < totalContentPages;
-  const turnOverText =
-    preset.id === "a3_fold" ? "[অপর পৃষ্ঠা দ্রষ্টব্য]" : "অ. পৃ. দ্র.";
+  void totalContentPages;
 
   const allMcqOnPage =
     page &&
@@ -527,12 +524,7 @@ function BookletPanel({
       {/* Panel Body */}
       <div className="flex-1 overflow-hidden">
         {!page || page.isBlankFiller ? (
-          <div className="flex h-full flex-col items-center justify-center text-center text-slate-400">
-            <p className="text-sm font-semibold tracking-wide">রাফ কাজের জন্য</p>
-            <p className="mt-1 text-[10px]">
-              (বুকলেট ভাঁজের জন্য সংরক্ষিত ফাঁকা পাতা)
-            </p>
-          </div>
+          <div className="h-full" />
         ) : useTwoColBody ? (
           <div>
             {page.blocks
@@ -577,17 +569,13 @@ function BookletPanel({
         )}
       </div>
 
-      {/* Panel Footer */}
+      {/* Panel Footer: clean page number only */}
       <footer
-        className="mt-1 flex items-center justify-between pt-1 text-[0.82em] text-slate-700"
+        className="mt-1 flex items-center justify-center pt-1 text-[0.82em] text-slate-700"
         style={{ height: `${preset.footerHeightMm}mm` }}
       >
-        <span className="w-24" />
         <span className="font-semibold">
           {page ? `— ${toBanglaDigits(page.pageNumber)} —` : ""}
-        </span>
-        <span className="w-28 text-right text-[0.9em] italic text-slate-600">
-          {showTurnOver ? turnOverText : ""}
         </span>
       </footer>
     </div>

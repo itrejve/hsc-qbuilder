@@ -418,7 +418,7 @@ function TitrationSetupSvg({
       {/* Callout Labels on Right (clear of stand base bar) */}
       <line x1="166" y1="74" x2="216" y2="74" stroke="#64748B" strokeDasharray="3 3" />
       <text x="222" y="68" fontSize="12" fontWeight="700" fill="#0F172A">
-        <ChemSvgTspans text={`ব্যুরেট দ্রবণ: ${diagram.burette_solution}`} />
+        <ChemSvgTspans text={`বুরেট দ্রবণ: ${diagram.burette_solution}`} />
       </text>
       <text x="222" y="85" fontSize="11" fill="#334155">
         {[

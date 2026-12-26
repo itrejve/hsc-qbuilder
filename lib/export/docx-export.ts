@@ -59,6 +59,7 @@ import {
 import { DIFFICULTY_TIER_LABELS_BN } from "@/lib/types/question";
 import {
   domSvgIdToPng,
+  renderApparatusDiagramToPng,
   renderOrganicReactionStepToPng,
   smilesToPng,
 } from "./diagram-to-png";
@@ -167,26 +168,58 @@ function pushGlyphSafeRuns(
   }
 }
 
+const UNICODE_SUBSCRIPT_MAP: Readonly<Record<string, string>> = {
+  "₀": "0",
+  "₁": "1",
+  "₂": "2",
+  "₃": "3",
+  "₄": "4",
+  "₅": "5",
+  "₆": "6",
+  "₇": "7",
+  "₈": "8",
+  "₉": "9",
+};
+
+const UNICODE_SUPERSCRIPT_MAP: Readonly<Record<string, string>> = {
+  "⁰": "0",
+  "¹": "1",
+  "²": "2",
+  "³": "3",
+  "⁴": "4",
+  "⁵": "5",
+  "⁶": "6",
+  "⁷": "7",
+  "⁸": "8",
+  "⁹": "9",
+  "⁺": "+",
+  "⁻": "-",
+};
+
 /**
- * Splits English/math/formula text containing raw `_` subscripts (e.g. `S_N1`,
- * `E°_cell`, `K_sp`) AND raw `^` superscripts (e.g. `(1+x)^n`, `(ax² + 1/(bx))^n`, `x^{2n-1}`)
- * into real Word `subScript: true` / `superScript: true` TextRuns with glyph-safe Cambria Math.
+ * Splits English/math/formula text containing raw `_` subscripts (`S_N1`, `E°_cell`, `K_sp`),
+ * Unicode subscripts/superscripts (`N₂`, `O₂`, `C₆H₆`, `H₂SO₄`, `Zn²⁺`, `Cu²⁺`), `E°cell`,
+ * AND raw `^` superscripts (`(1+x)^n`) into native Word `<w:vertAlign w:val="subscript|superscript"/>`
+ * TextRuns in Times New Roman / Cambria Math (NEVER SutonnyMJ!), and converts `->` to `→`.
  */
 function makeEnglishFormulaRuns(
-  text: string,
+  rawText: string,
   opts?: { bold?: boolean; italics?: boolean; size?: number; color?: string }
 ): TextRun[] {
   const size = opts?.size ?? 22;
+  const text = rawText.replace(/->/g, "→").replace(/\bE°cell\b/g, "E°_cell");
   const runs: TextRun[] = [];
 
   // Match:
-  // 1-2: S_N1 / S_N2
-  // 3-4: X_{sub}
-  // 5-6: X_sub
-  // 7:   ^{sup}
-  // 8:   ^sup (single variable/token like ^n, ^r, ^k, ^x, ^m)
+  // 1-2:  S_N1 / S_N2
+  // 3-4:  X_{sub}
+  // 5-6:  X_sub
+  // 7:    ^{sup}
+  // 8:    ^sup
+  // 9:    Unicode subscripts [₀-₉]+
+  // 10:   Unicode superscripts [⁰-⁹⁺⁻]+
   const scriptRegex =
-    /(S)_N([12])\b|([A-Za-z][°]?|\bE°)_\{([^}]+)\}|([A-Za-z][°]?|\bE°)_([A-Za-z0-9/⁺⁻²³¹⁰+-]+)|\^\{([^}]+)\}|\^([A-Za-z0-9+-]+)/g;
+    /(S)_N([12])\b|([A-Za-z][°]?|\bE°)_\{([^}]+)\}|([A-Za-z][°]?|\bE°)_([A-Za-z0-9/⁺⁻²³¹⁰+-]+)|\^\{([^}]+)\}|\^([A-Za-z0-9+-]+)|([₀₁₂₃₄₅₆₇₈₉]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -208,6 +241,18 @@ function makeEnglishFormulaRuns(
     } else if (match[7] || match[8]) {
       const sup = match[7] ?? match[8] ?? "";
       pushGlyphSafeRuns(runs, sup, size, { ...opts, superScript: true });
+    } else if (match[9]) {
+      const asciiSub = match[9]
+        .split("")
+        .map((ch) => UNICODE_SUBSCRIPT_MAP[ch] ?? ch)
+        .join("");
+      pushGlyphSafeRuns(runs, asciiSub, size, { ...opts, subScript: true });
+    } else if (match[10]) {
+      const asciiSup = match[10]
+        .split("")
+        .map((ch) => UNICODE_SUPERSCRIPT_MAP[ch] ?? ch)
+        .join("");
+      pushGlyphSafeRuns(runs, asciiSup, size, { ...opts, superScript: true });
     }
 
     lastIndex = match.index + match[0].length;
@@ -225,7 +270,9 @@ function makeTextRuns(
   fontMode: DocxFontMode,
   opts?: { bold?: boolean; italics?: boolean; size?: number; color?: string }
 ): TextRun[] {
-  const text = toPlainReadableFormula(rawText);
+  const text = toPlainReadableFormula(rawText)
+    .replace(/ব্যুরেট/g, "বুরেট")
+    .replace(/->/g, "→");
   const size = opts?.size ?? 22; // 11pt
   const parts = text.split(INLINE_CODE_REGEX);
   const runs: TextRun[] = [];
@@ -558,7 +605,7 @@ function formatDiagramTextFallback(diagram: QuestionDiagram): string {
     case "electrolysis_cell":
       return `তড়িৎ বিশ্লেষণ কোষ: অ্যানোড ${diagram.anode_label}, ক্যাথোড ${diagram.cathode_label}, তড়িৎ বিশ্লেষ্য: ${diagram.electrolyte}`;
     case "titration_setup":
-      return `টাইট্রেশন: ব্যুরেট ${diagram.burette_solution} (${diagram.burette_molarity ?? ""} ${diagram.burette_volume ?? ""}), ফ্লাস্ক ${diagram.flask_solution} (${diagram.flask_molarity ?? ""} ${diagram.flask_volume ?? ""})`;
+      return `টাইট্রেশন: বুরেট ${diagram.burette_solution} (${diagram.burette_molarity ?? ""} ${diagram.burette_volume ?? ""}), ফ্লাস্ক ${diagram.flask_solution} (${diagram.flask_molarity ?? ""} ${diagram.flask_volume ?? ""})`;
     case "gas_container":
       return diagram.containers
         .map(
@@ -814,13 +861,15 @@ async function buildDocxDiagramNodes(
     return nodes;
   }
 
-  // 4. SVG Apparatus & Logic Circuit -> 2x PNG ImageRun from rendered DOM SVG (with safe text fallback)
-  const png = await domSvgIdToPng(domSvgId, maxImgWidth);
+  // 4. SVG Apparatus & Logic Circuit -> DOM-independent 2x high-DPI PNG (falls back to DOM SVG if needed)
+  const png =
+    (await renderApparatusDiagramToPng(diagram, maxImgWidth)) ??
+    (await domSvgIdToPng(domSvgId, maxImgWidth));
   if (png) {
     nodes.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 60, after: 80 },
+        spacing: { before: 40, after: 60 },
         children: [
           new ImageRun({
             type: "png",
@@ -1714,15 +1763,11 @@ async function buildBookletPanelCellChildren(
   const cellNodes: Array<Paragraph | Table> = [];
 
   if (!page || page.isBlankFiller) {
+    // Clean empty panel (never print "রাফ কাজের জন্য")
     cellNodes.push(
       new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { before: 2400, after: 2400 },
-        children: makeTextRuns("রাফ কাজের জন্য", fontMode, {
-          italics: true,
-          size: preset.docxFontSizeHalfPt,
-          color: "94A3B8",
-        }),
+        spacing: { before: 0, after: 0 },
+        children: [],
       })
     );
   } else {
@@ -1740,18 +1785,13 @@ async function buildBookletPanelCellChildren(
     }
   }
 
-  const showTurnOver =
-    page && !page.isBlankFiller && page.pageNumber < totalContentPages;
-  const turnOverLabel =
-    preset.id === "a3_fold" ? "[অপর পৃষ্ঠা দ্রষ্টব্য]" : "অ. পৃ. দ্র.";
-  const footerText = page
-    ? `— ${toBanglaDigits(page.pageNumber)} —${showTurnOver ? `    ${turnOverLabel}` : ""}`
-    : "";
+  void totalContentPages;
+  const footerText = page ? `— ${toBanglaDigits(page.pageNumber)} —` : "";
 
   cellNodes.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 120, after: 0 },
+      spacing: { before: 100, after: 0 },
       children: makeTextRuns(footerText, fontMode, {
         size: preset.docxFontSizeHalfPt - 2,
         color: "475569",
@@ -2163,7 +2203,7 @@ export async function buildMcqFlatA4Docx(
             size: fontMode === "bijoy" ? 19 : 17,
             color: "475569",
           }),
-          ...makeTextRuns(" —    [অপর পৃষ্ঠা দ্রষ্টব্য]", fontMode, {
+          ...makeTextRuns(" —", fontMode, {
             size: 17,
             color: "475569",
           }),

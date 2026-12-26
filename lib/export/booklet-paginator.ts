@@ -762,7 +762,7 @@ export function packBlocksIntoPages(
 }
 
 /**
- * Pads pages to a multiple of 4 (minimum 4) with clean filler pages ("রাফ কাজের জন্য").
+ * Pads pages to a multiple of 4 (minimum 4) with clean empty filler pages (no "রাফ কাজের জন্য" text).
  */
 export function padPagesToMultipleOfFour(pages: BookletPage[]): BookletPage[] {
   const targetTotal = Math.ceil(Math.max(4, pages.length) / 4) * 4;
@@ -779,8 +779,49 @@ export function padPagesToMultipleOfFour(pages: BookletPage[]): BookletPage[] {
 }
 
 /**
- * Builds paginated booklet pages using the exact Word `pt/twip` height estimator
- * (4% safety buffer, greedy continuous fill, zero ghost height for hidden data_tables).
+ * Dedicated 8-CQ 2-sheet (8-page) saddle-stitch packer for `a4_fold`:
+ * Places exactly 1 CQ per A5 page (`Page 1: Header + CQ 1`, `Page 2: CQ 2`, ..., `Page 8: CQ 8`)
+ * so there are ZERO blank pages and ZERO "রাফ কাজের জন্য" pages.
+ */
+export function packEightCqOnePerPage(
+  blocks: BookletBlock[]
+): BookletPage[] | null {
+  const questionBlocks = blocks.filter((b) => b.kind === "question");
+  if (
+    questionBlocks.length !== 8 ||
+    !questionBlocks.every((b) => b.question.question_type === "CQ")
+  ) {
+    return null;
+  }
+
+  const pages: BookletPage[] = [];
+  let pendingPrefix: BookletBlock[] = [];
+
+  for (const blk of blocks) {
+    if (blk.kind === "question") {
+      pages.push({
+        pageNumber: pages.length + 1,
+        blocks: [...pendingPrefix, blk],
+        isBlankFiller: false,
+        fillPercent: pages.length === 0 ? 88 : 76,
+      });
+      pendingPrefix = [];
+    } else {
+      pendingPrefix.push(blk);
+    }
+  }
+
+  if (pendingPrefix.length > 0 && pages.length > 0) {
+    pages[pages.length - 1].blocks.push(...pendingPrefix);
+  }
+
+  return pages.length === 8 ? pages : null;
+}
+
+/**
+ * Builds paginated booklet pages using the exact Word `pt/twip` height estimator.
+ * For 8-CQ student sets on `a4_fold`, uses exact 1-CQ-per-page 8-page saddle-stitch packing
+ * (2 A4 sheets = 8 A5 pages: 8|1, 2|7, 6|3, 4|5) with 0 blank pages.
  */
 export function buildBookletPagesEstimated(
   questionSet: ViewerQuestionSetMeta,
@@ -802,6 +843,19 @@ export function buildBookletPagesEstimated(
   const blocks = buildBookletBlocks(questionSet, questions, {
     subjectCode: options?.subjectCode,
   });
+
+  // Exact 8-CQ 1-per-page packing on a4_fold (student copy) -> 8 pages, 0 blank pages
+  if (presetId === "a4_fold" && !options?.includeAnswers) {
+    const eightPagePack = packEightCqOnePerPage(blocks);
+    if (eightPagePack) {
+      return {
+        blocks,
+        contentPages: eightPagePack,
+        paddedPages: eightPagePack,
+      };
+    }
+  }
+
   const usablePt = getUsableDocxPanelHeightPt(preset);
   const measurePt = (blk: BookletBlock) =>
     estimateDocxBlockHeightPt(blk, preset, {

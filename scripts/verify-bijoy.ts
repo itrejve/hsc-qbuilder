@@ -240,8 +240,8 @@ async function runDocxChecks() {
   );
   assert.equal(
     estMath.paddedPages.length,
-    4,
-    `Expected 8 concise Higher Math CQs to fit in 4 booklet pages (1 A4 sheet), got ${estMath.paddedPages.length}`
+    8,
+    `Expected 8 Higher Math CQs on a4_fold to pack 1-CQ-per-page into 8 booklet pages (2 A4 sheets, 0 blank pages), got ${estMath.paddedPages.length}`
   );
 
   const mathBookletDoc = await buildBookletDocx(mathMeta, mathCqs, {
@@ -283,11 +283,11 @@ async function runDocxChecks() {
     "Expected Cambria Math font runs for Unicode math symbols"
   );
 
-  // 2 landscape spreads (1 A4 sheet front+back)
+  // 4 landscape spreads (2 A4 sheets = 8 A5 pages, 1 CQ per page, 0 blank pages)
   const mathPgSz = mathXml.match(/<w:pgSz[^>]+>/g) ?? [];
-  assert.equal(mathPgSz.length, 2, `Expected 2 landscape spreads (1 A4 sheet), got ${mathPgSz.length}`);
+  assert.equal(mathPgSz.length, 4, `Expected 4 landscape spreads (2 A4 sheets), got ${mathPgSz.length}`);
 
-  console.log("  Higher Math Bijoy Booklet: 0 raw \\latex, 0 raw ^n (real superScript OK), Cambria Math OK, 0 leaked Unicode Bengali, 4 pages (1 A4 sheet = 2 spreads) OK!");
+  console.log("  Higher Math Bijoy Booklet: 0 raw \\latex, 0 raw ^n (real superScript OK), Cambria Math OK, 0 leaked Unicode Bengali, 8 pages (2 A4 sheets = 4 spreads, 0 blank) OK!");
   console.log("\nALL BIJOY & DOCX CHECKS PASSED!");
 }
 

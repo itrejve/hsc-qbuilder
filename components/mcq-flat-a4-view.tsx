@@ -361,7 +361,6 @@ export function McqFlatA4View({
       <div className="space-y-6 print:space-y-0">
         {pages.map((pageBlocks, pageIdx) => {
           const pageNumber = pageIdx + 1;
-          const isLastPage = pageNumber === pages.length;
 
           return (
             <div key={pageNumber} className="space-y-1.5 print:space-y-0">
@@ -489,14 +488,10 @@ export function McqFlatA4View({
                     </div>
                   </div>
 
-                  {/* Page Footer */}
-                  <footer className="mt-3 flex items-center justify-between border-t border-slate-200 pt-1.5 text-[0.86em] text-slate-700">
-                    <span className="w-32" />
+                  {/* Page Footer: clean page number only */}
+                  <footer className="mt-3 flex items-center justify-center border-t border-slate-200 pt-1.5 text-[0.86em] text-slate-700">
                     <span className="font-semibold">
                       — {toBanglaDigits(pageNumber)} —
-                    </span>
-                    <span className="w-36 text-right italic text-slate-600">
-                      {!isLastPage ? "[অপর পৃষ্ঠা দ্রষ্টব্য]" : ""}
                     </span>
                   </footer>
                 </section>

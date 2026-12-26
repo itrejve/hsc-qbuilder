@@ -4,7 +4,10 @@ import { Fragment, useEffect, useState } from "react";
 import { Molecule } from "openchemlib";
 import { AlertTriangle } from "lucide-react";
 import { renderKatexSafe } from "@/components/rich-question-text";
-import { formatChemicalFormulasAndPowers } from "@/lib/ai/script-guard";
+import {
+  formatReagentLabel,
+  repairOrganicSmiles,
+} from "@/lib/export/chemistry-apparatus-svg-string";
 import type {
   OrganicReactionDiagram as OrganicReactionDiagramType,
 } from "@/lib/types/diagram";
@@ -41,12 +44,13 @@ function MoleculeCard({
   }>({ status: "loading", svg: null });
 
   useEffect(() => {
-    const svg = renderSmilesToSvg(mol.smiles);
+    const repaired = repairOrganicSmiles(mol.smiles, mol.formula, mol.label);
+    const svg = renderSmilesToSvg(repaired);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSvgState(
       svg ? { status: "ready", svg } : { status: "error", svg: null }
     );
-  }, [mol.smiles]);
+  }, [mol.smiles, mol.formula, mol.label]);
 
   const formulaHtml = mol.formula
     ? renderKatexSafe(`\\ce{${mol.formula.replace(/^\\ce\{|\}$/g, "")}}`, false)
@@ -112,7 +116,7 @@ function ReactionArrow({
     <div className="flex min-w-[92px] flex-col items-center justify-center px-1 text-center">
       {top && (
         <span className="mb-0.5 text-[11px] font-semibold leading-snug text-slate-700 print:text-black">
-          {formatChemicalFormulasAndPowers(top)}
+          {formatReagentLabel(top)}
         </span>
       )}
       <svg
@@ -137,7 +141,7 @@ function ReactionArrow({
       </svg>
       {bottom && (
         <span className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-black">
-          {formatChemicalFormulasAndPowers(bottom)}
+          {formatReagentLabel(bottom)}
         </span>
       )}
     </div>
