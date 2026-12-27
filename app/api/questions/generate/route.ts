@@ -245,7 +245,8 @@ function shuffleArray<T>(items: T[]): T[] {
 
 function orderQuestions(
   entries: CombinedQuestionEntry[],
-  payload: QuestionBuilderPayload
+  payload: QuestionBuilderPayload,
+  positionOffset = 0
 ): CombinedQuestionEntry[] {
   const mcqs = entries.filter((e) => e.item.question_type === "MCQ");
   const others = entries.filter((e) => e.item.question_type !== "MCQ");
@@ -292,7 +293,7 @@ function orderQuestions(
   const orderedMcqs = orderedBlocks.flat();
   const finalList = [...orderedMcqs, ...others];
 
-  // Update group_label with exact 1-based question numbers after ordering
+  // Update group_label with exact global 1-based question numbers (including append_to_set_id offset!)
   const positionsByGroup = new Map<string, number[]>();
   finalList.forEach((entry, idx) => {
     const gid =
@@ -301,7 +302,7 @@ function orderQuestions(
         : null;
     if (gid) {
       const arr = positionsByGroup.get(gid) ?? [];
-      arr.push(idx + 1);
+      arr.push(positionOffset + idx + 1);
       positionsByGroup.set(gid, arr);
     }
   });
@@ -739,7 +740,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const orderedQuestions = orderQuestions(combined, payload);
+    const orderedQuestions = orderQuestions(
+      combined,
+      payload,
+      existingPositionOffset
+    );
 
     // 6. Create new question_set OR append to verified existing set
     let targetSetId: string;

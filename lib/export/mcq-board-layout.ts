@@ -122,6 +122,35 @@ export function shouldUse2x2OptionGrid(
 }
 
 /**
+ * Rewrites any stale chunk-local question range inside a shared-stem `group_label`
+ * (e.g. `"নিচের উদ্দীপকের আলোকে 7 ও 8 নং প্রশ্নের উত্তর দাও:"` on Q16–17 or Q24–25)
+ * to the exact global question numbers (`১৬ ও ১৭ নং`, `২৪ ও ২৫ নং`).
+ */
+export function renumberSharedGroupLabel(
+  rawLabel: string | null | undefined,
+  firstNum: number,
+  lastNum: number,
+  isEnglish = false
+): string {
+  const defaultLabel = isEnglish
+    ? `Read the stem below and answer questions ${firstNum} and ${lastNum}:`
+    : `নিচের উদ্দীপকের আলোকে ${toBanglaDigits(firstNum)} ও ${toBanglaDigits(lastNum)} নং প্রশ্নের উত্তর দাও :`;
+
+  const trimmed = (rawLabel ?? "").trim();
+  if (!trimmed) return defaultLabel;
+
+  const targetRange = isEnglish
+    ? `${firstNum} and ${lastNum}`
+    : `${toBanglaDigits(firstNum)} ও ${toBanglaDigits(lastNum)}`;
+
+  const replaced = trimmed.replace(
+    /(?:\d+|[০-৯]+)\s*(?:ও|এবং|,|-|–|—|and|&)\s*(?:\d+|[০-৯]+)/i,
+    targetRange
+  );
+  return replaced;
+}
+
+/**
  * Groups MCQ items into atomic blocks so a shared-stem stimulus and its linked
  * questions are NEVER separated across columns or pages.
  */
@@ -158,18 +187,20 @@ export function buildMcqBoardBlocks(
       }
 
       const customLabel =
-        typeof q.stimulus_meta?.group_label === "string" &&
-        q.stimulus_meta.group_label.trim().length > 0
-          ? q.stimulus_meta.group_label.trim()
+        typeof q.stimulus_meta?.group_label === "string"
+          ? q.stimulus_meta.group_label
           : "";
-      const defaultLabel = isEnglish
-        ? `Read the stem below and answer questions ${i + 1} and ${j}:`
-        : `নিচের উদ্দীপকের আলোকে ${toBanglaDigits(i + 1)} ও ${toBanglaDigits(j)}নং প্রশ্নের উত্তর দাও :`;
+      const groupLabel = renumberSharedGroupLabel(
+        customLabel,
+        i + 1,
+        j,
+        isEnglish
+      );
 
       blocks.push({
         kind: "shared_group",
         id: `mcq-shared-${gid}-${i}`,
-        groupLabel: customLabel || defaultLabel,
+        groupLabel,
         stimulusText: q.stimulus_text ?? "",
         rawDiagram: q.stimulus_meta?.diagram,
         items,

@@ -169,6 +169,7 @@ const NO_SPELLCHECK_DOC_STYLES = {
   default: {
     document: {
       run: {
+        font: "Times New Roman",
         noProof: true,
       },
     },
@@ -276,7 +277,16 @@ function makeEnglishFormulaRuns(
     .replace(/\bE°cell\b/g, "E°_cell")
     .replace(/\bKsp\b/g, "K_sp")
     .replace(/\bpKa\b/g, "pK_a")
-    .replace(/\bKa\b/g, "K_a");
+    .replace(/\bKa\b/g, "K_a")
+    // Convert ASCII negative unit exponents without `^` (e.g. `K-1`, `mol-1`, `L-1`, `s-1`, `dm-3`)
+    .replace(/\b(mol|kg|dm|cm|atm|Pa|K|L|s|m)-([1-4])\b/g, "$1^{-$2}")
+    // Convert ASCII ion charges without `^` (e.g. `Zn2+`, `Cu2+`, `Mg2+`, `Ni2+`, `Fe3+`, `Ag+`, `SO42-`)
+    .replace(
+      /\b(Zn|Cu|Mg|Ni|Fe|Ca|Al|Ba|Pb|Hg|Cr|Mn|Ag|Na|K|H|Cl|Br|OH|NO3|SO4)([23]?\+|[23]?-)(?=[\s/,|)]|$)/g,
+      "$1^{$2}"
+    )
+    // Convert ASCII formula digits in hydrates/compounds like H2C2O4·2H2O
+    .replace(/([A-Z][a-z]?)([2-9])(?=[A-Z·\s,)/+^-]|$)/g, "$1_{$2}");
   const runs: TextRun[] = [];
 
   // Match:
@@ -382,9 +392,9 @@ function makeTextRuns(
     }
 
     if (fontMode === "unicode") {
-      // Split formula scripts & math glyphs cleanly even in Unicode mode
+      // Split formula scripts, ASCII unit exponents (K-1, mol-1), ion charges (Zn2+), & math glyphs cleanly even in Unicode mode
       const subTokens = part.split(
-        /(S_N[12]\b|(?:[A-Za-z][°]?|pK)_\{[^}]+\}|(?:[A-Za-z][°]?|pK)_[A-Za-z0-9/⁺⁻²³¹⁰+-]+|\b(?:Ksp|pKa|Ka)\b|\^\{[^}]+\}|\^[A-Za-z0-9+-]+|\b(?:iii|ii|i)\b|[∈∉⊂⊆⊃⊇∪∩∅∀∃∴∵ℝℕℤℚℂα-ωΑ-Ω∞≤≥≠≈≡∝±∓×÷·→←⇒⇐⇔⇌°∂∇∑∏∫√⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉]+)/g
+        /(S_N[12]\b|(?:[A-Za-z][°]?|pK)_\{[^}]+\}|(?:[A-Za-z][°]?|pK)_[A-Za-z0-9/⁺⁻²³¹⁰+-]+|\b(?:Ksp|pKa|Ka)\b|\b(?:mol|kg|dm|cm|atm|Pa|K|L|s|m)-[1-4]\b|\b(?:Zn|Cu|Mg|Ni|Fe|Ca|Al|Ba|Pb|Hg|Cr|Mn|Ag|Na|K|H|Cl|Br|OH|NO3|SO4)(?:[23]?\+|[23]?-)(?=[\s/,|)]|$)|[A-Z][a-z]?[2-9](?=[A-Z·\s,)/+^-]|$)|\^\{[^}]+\}|\^[A-Za-z0-9+-]+|\b(?:iii|ii|i)\b|[∈∉⊂⊆⊃⊇∪∩∅∀∃∴∵ℝℕℤℚℂα-ωΑ-Ω∞≤≥≠≈≡∝±∓×÷·→←⇒⇐⇔⇌°∂∇∑∏∫√⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉]+)/g
       );
       for (let tIdx = 0; tIdx < subTokens.length; tIdx++) {
         const tok = subTokens[tIdx];

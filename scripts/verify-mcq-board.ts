@@ -14,6 +14,7 @@ import { buildMcqFlatA4Docx } from "@/lib/export/docx-export";
 import {
   paginateMcqBoard2Page,
   parsePolynomialQuestion,
+  renumberSharedGroupLabel,
   shouldUse2x2OptionGrid,
 } from "@/lib/export/mcq-board-layout";
 
@@ -166,39 +167,62 @@ const realistic25Mcqs: ViewerQuestionItem[] = [
     "রাসায়নিক সাম্যাবস্থার বৈশিষ্ট্য হলো:\ni. সম্মুখ ও পশ্চাৎ বিক্রিয়ার বেগ সমান\nii. এটি একটি গতিশীল অবস্থা\niii. প্রভাবক সাম্যধ্রুবকের মান পরিবর্তন করে\nনিচের কোনটি সঠিক?",
     ["i ও ii", "i ও iii", "ii ও iii", "i, ii ও iii"]
   ),
-  makeMcq(16, "নিচের কোন সম্পর্কটি সঠিক?", ["pH + pOH = 14", "pH < 0 সর্বদা", "pH > 14 সর্বদা", "Ka × Kb = 1"]),
-  makeMcq(17, "Mg | Mg²⁺ || Ag⁺ | Ag কোষটির প্রমাণ কোষ বিভব E°cell নির্ণয়ে কোন সমীকরণটি ব্যবহৃত হয়?", ["E°cathode - E°anode", "E°anode - E°cathode", "E°cathode + E°anode", "0"]),
+  // Q16–Q17 Shared Text Stem with STALE chunk-local "7 ও 8 নং" label -> MUST auto-renumber to "১৬ ও ১৭ নং"!
+  makeMcq(
+    16,
+    "Zn|Zn2+ || Cu2+ | Cu কোষটির E°Zn²⁺/Zn = -0.76 V ও E°Cu²⁺/Cu = +0.34 V হলে E°cell কত?",
+    ["+1.10 V", "-1.10 V", "+0.42 V", "-0.42 V"],
+    {
+      stimulus_text: "27°C তাপমাত্রায় E°Mg²⁺/Mg = -2.37 V, E°Ag⁺/Ag = +0.80 V এবং E°Ni²⁺/Ni = -0.25 V।",
+      stimulus_meta: {
+        shared_group_id: "shared-stale-16-17",
+        group_label: "নিচের উদ্দীপকের আলোকে 7 ও 8 নং প্রশ্নের উত্তর দাও:",
+      },
+    }
+  ),
+  makeMcq(
+    17,
+    "একক K-1 mol-1 এবং H2C2O4·2H2O → CO2 বিক্রিয়ায় কোনটি জারক?",
+    ["KMnO₄", "H₂C₂O₄", "H₂O", "CO₂"],
+    {
+      stimulus_meta: { shared_group_id: "shared-stale-16-17" },
+    }
+  ),
   makeMcq(18, "Na₂CO₃ ও KMnO₄-এর মধ্যে কোনটি প্রাইমারি স্ট্যান্ডার্ড পদার্থ?", ["Na₂CO₃", "KMnO₄", "NaOH", "HCl"]),
   makeMcq(19, "CH₃ মূলকে কার্বনের সংকরায়ন এবং গ্যাসের RMS বেগ কোনটি?", ["sp³ ও √(3RT/M)", "sp² ও √(2RT/M)", "sp ও √(RT/M)", "sp³d ও M/RT"]),
-  makeMcq(20, "একটি বাফার দ্রবণে সামান্য এসিড যোগ করলে pH মানের কী পরিবর্তন হয়?", ["অপরিবর্তিত থাকে", "অনেক কমে যায়", "অনেক বেড়ে যায়", "শূন্য হয়ে যায়"]),
+  makeMcq(
+    20,
+    "এক লাইনে বহুপদী: i. প্রথম তথ্য ii. দ্বিতীয় তথ্য iii. তৃতীয় তথ্য নিচের কোনটি সঠিক?",
+    ["i ও ii", "i ও iii", "ii ও iii", "i, ii ও iii"]
+  ),
   makeMcq(
     21,
     "অরবিটাল সংকরায়ন সম্পর্কে:\ni. ইথাইনে sp সংকরায়ন ঘটে\nii. ইথিনে বন্ধন কোণ 120°\niii. পানিতে অক্সিজেন sp³ সংকরিত\nনিচের কোনটি সঠিক?",
     ["i ও ii", "i ও iii", "ii ও iii", "i, ii ও iii"]
   ),
   makeMcq(22, "কোনটি সবচেয়ে তীব্র ক্ষার?", ["NaOH", "NH₄OH", "Mg(OH)₂", "Al(OH)₃"]),
-  // Q23–Q24 Shared Text Stem
+  makeMcq(23, "খাদ্য সংরক্ষক হিসেবে ভিনেগারে কোন এসিড ব্যবহৃত হয়?", ["CH₃COOH", "HCOOH", "HCl", "HNO₃"]),
+  // Q24–Q25 Shared Text Stem with STALE chunk-local "7 ও 8 নং" label -> MUST auto-renumber to "২৪ ও ২৫ নং"!
   makeMcq(
-    23,
+    24,
     "উদ্দীপকের লবণটির দ্রাব্যতা S হলে Ksp-এর রাশিমালা কোনটি?",
     ["S²", "4S³", "27S⁴", "108S⁵"],
     {
       stimulus_text: "25°C তাপমাত্রায় AgCl লবণের সম্পৃক্ত দ্রবণে AgCl(s) ⇌ Ag⁺(aq) + Cl⁻(aq) সাম্যাবস্থা প্রতিষ্ঠিত হয়।",
       stimulus_meta: {
-        shared_group_id: "shared-text-23-24",
-        group_label: "নিচের উদ্দীপকের আলোকে ২৩ ও ২৪নং প্রশ্নের উত্তর দাও :",
+        shared_group_id: "shared-stale-24-25",
+        group_label: "নিচের উদ্দীপকের আলোকে 7 ও 8 নং প্রশ্নের উত্তর দাও:",
       },
     }
   ),
   makeMcq(
-    24,
+    25,
     "উদ্দীপকের দ্রবণে সামান্য NaCl যোগ করলে AgCl-এর দ্রাব্যতার কী ঘটবে?",
     ["হ্রাস পাবে", "বৃদ্ধি পাবে", "অপরিবর্তিত থাকবে", "অসীম হবে"],
     {
-      stimulus_meta: { shared_group_id: "shared-text-23-24" },
+      stimulus_meta: { shared_group_id: "shared-stale-24-25" },
     }
   ),
-  makeMcq(25, "খাদ্য সংরক্ষক হিসেবে ভিনেগারে কোন এসিড ব্যবহৃত হয়?", ["CH₃COOH", "HCOOH", "HCl", "HNO₃"]),
 ];
 
 async function runMcqBoardVerification() {
@@ -217,6 +241,18 @@ async function runMcqBoardVerification() {
       "মোট ৪ পৃষ্ঠা (১টি A4 কাগজ, এপাশ-ওপাশ ২ পিঠ — ভাঁজ বুকলেট)"
     )
   );
+
+  // 1b. Verify global renumbering of stale chunk-local "7 ও 8 নং" shared labels AND inline polynomial parsing
+  assert.ok(
+    renumberSharedGroupLabel("নিচের উদ্দীপকের আলোকে 7 ও 8 নং প্রশ্নের উত্তর দাও:", 16, 17).includes("১৬ ও ১৭"),
+    "Stale 7 ও 8 at Q16–17 must renumber to ১৬ ও ১৭"
+  );
+  assert.ok(
+    renumberSharedGroupLabel("নিচের উদ্দীপকের আলোকে 7 ও 8 নং প্রশ্নের উত্তর দাও:", 24, 25).includes("২৪ ও ২৫"),
+    "Stale 7 ও 8 at Q24–25 must renumber to ২৪ ও ২৫"
+  );
+  const inlinePoly = parsePolynomialQuestion(realistic25Mcqs[19].prompt_data?.question);
+  assert.ok(inlinePoly && inlinePoly.statements.length === 3, "Inline i./ii./iii. MCQ must split into 3 statements");
 
   // Unit checks for polynomial parser & smart option grid
   const poly5 = parsePolynomialQuestion(realistic25Mcqs[4].prompt_data?.question);
@@ -327,6 +363,15 @@ async function runMcqBoardVerification() {
     assert.ok((xml.match(/<w:noProof[\s/>]/g) ?? []).length > 50, `Expected <w:noProof/> runs (${fontMode})`);
     assert.ok(stylesXml.includes("<w:noProof"), "Expected <w:noProof/> in word/styles.xml");
 
+    // docDefaults MUST NEVER be SutonnyMJ (must be Unicode Times New Roman / Calibri)
+    const docDefaultsXml = stylesXml.match(/<w:docDefaults>[\s\S]*?<\/w:docDefaults>/)?.[0] ?? "";
+    assert.equal(docDefaultsXml.includes("SutonnyMJ"), false, "word/styles.xml docDefaults must NEVER use SutonnyMJ");
+    assert.ok(docDefaultsXml.includes("Times New Roman"), "word/styles.xml docDefaults must specify Times New Roman");
+
+    // Raw ASCII K-1 and Zn2+ MUST be converted to native Word superscript (never raw K-1 or Zn2+)
+    assert.equal(xml.includes("K-1"), false, `Raw K-1 leaked in ${fontMode} MCQ .docx`);
+    assert.equal(xml.includes("Zn2+"), false, `Raw Zn2+ leaked in ${fontMode} MCQ .docx`);
+
     // Native Word OMML stacked fractions (<m:oMath><m:f>) for M/RT and +1/2
     assert.ok(xml.includes("<m:oMath>") && xml.includes("<m:f>"), `Expected native OMML <m:oMath><m:f> fractions (${fontMode})`);
 
@@ -350,6 +395,10 @@ async function runMcqBoardVerification() {
       assert.ok(page1Xml.includes("প্রশ্নপত্রে কোনো প্রকার দাগ/চিহ্ন দেয়া যাবে না।"));
       assert.ok(page1Xml.includes("বিষয় কোড :"));
       assert.ok(page1Xml.includes("সেট :"));
+      // Verify Q16–17 and Q24–25 shared stems were renumbered to ১৬ ও ১৭ and ২৪ ও ২৫ (zero stale 7 ও 8!)
+      assert.equal(xml.includes("7 ও 8"), false, "Stale chunk-local '7 ও 8' must be renumbered globally");
+      assert.ok(xml.includes("১৬ ও ১৭"), "Expected global '১৬ ও ১৭' on Q16–17 shared stem");
+      assert.ok(xml.includes("২৪ ও ২৫"), "Expected global '২৪ ও ২৫' on Q24–25 shared stem");
     } else {
       // Zero leaked Unicode Bengali in Bijoy mode
       const leakedBn = xml.match(/[\u0980-\u09FF]+/g);
@@ -358,7 +407,7 @@ async function runMcqBoardVerification() {
         null,
         `Leaked Unicode Bengali in Bijoy MCQ .docx: ${JSON.stringify(leakedBn?.slice(0, 5))}`
       );
-      // Verify Roman numerals (i., ii., iii.) & math/cell symbols (<, >, ⇌, ||) NEVER land inside SutonnyMJ runs!
+      // Verify Roman numerals (i., ii., iii.) & symbols (², ⁺, °, →, ·, —, <, >, ⇌, ||) NEVER land inside SutonnyMJ runs!
       const sutonnyRuns =
         xml.match(
           /<w:r>(?:(?!<\/w:r>)[\s\S])*?SutonnyMJ(?:(?!<\/w:r>)[\s\S])*?<\/w:r>/g
@@ -367,7 +416,7 @@ async function runMcqBoardVerification() {
         const textMatch = run.match(/<w:t[^>]*>([^<]*)<\/w:t>/);
         const runText = textMatch?.[1] ?? "";
         assert.equal(
-          /⇌|&lt;|&gt;|\|\||(?:^|\s)(?:iii|ii|i)\./.test(runText),
+          /[⁰⁺⁻→—⇌]|&lt;|&gt;|\|\||(?:^|\s)(?:iii|ii|i)\./.test(runText),
           false,
           `Non-Bijoy symbol or Roman numeral leaked into SutonnyMJ run: "${runText}"`
         );
