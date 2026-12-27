@@ -7,6 +7,10 @@ import {
   resolveTargetChapters,
 } from "@/lib/config/hsc-pattern";
 import {
+  deduplicateStimulusAndQuestion,
+  detectDuplicateMcqOptions,
+} from "@/lib/rendering/rich-token-pipeline";
+import {
   parseDiagramWithError,
   validateLogicCircuit,
 } from "@/lib/types/diagram";
@@ -796,6 +800,38 @@ export async function runQuestionGenerationPipeline(
         }
       }
       if (normalized.question_type === "MCQ" && normalized.prompt_data?.question) {
+        // Strip verbatim stem-question repetition (e.g. same sentence at end of stimulus & prompt)
+        const deduped = deduplicateStimulusAndQuestion(
+          normalized.stimulus_text,
+          normalized.prompt_data.question
+        );
+        normalized.stimulus_text = deduped.stimulus;
+
+        // Check for duplicate/equivalent options (e.g. 0.5 vs 0.50, CH3COCH2CH3 vs CH3CH2COCH3)
+        if (Array.isArray(normalized.prompt_data.options)) {
+          const dupCheck = detectDuplicateMcqOptions(
+            normalized.prompt_data.options
+          );
+          if (dupCheck.hasDuplicates) {
+            normalized.verification_status = "needs_review";
+            normalized.verification_notes = [
+              normalized.verification_notes,
+              `সমতুল্য/ডুপ্লিকেট MCQ অপশন পাওয়া গেছে (${dupCheck.duplicatePairs.map(([a, b]) => `${a}≡${b}`).join(", ")})`,
+            ]
+              .filter(Boolean)
+              .join(" | ");
+          }
+          const validKeys = new Set(
+            normalized.prompt_data.options.map((o) => o.key)
+          );
+          if (
+            normalized.answer_data?.correct_key &&
+            !validKeys.has(normalized.answer_data.correct_key)
+          ) {
+            normalized.verification_status = "needs_review";
+          }
+        }
+
         const qSnippet = normalized.prompt_data.question.slice(0, 90);
         usedSubQuestions.push(`MCQ: ${qSnippet}`);
         const stimHead = (normalized.stimulus_text ?? "").slice(0, 70);

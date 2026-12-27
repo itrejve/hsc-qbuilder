@@ -26,6 +26,7 @@ import {
   shouldUse2x2OptionGrid,
   type McqBoardBlock,
 } from "@/lib/export/mcq-board-layout";
+import { deduplicateStimulusAndQuestion } from "@/lib/rendering/rich-token-pipeline";
 import { parseDiagramSafe } from "@/lib/types/diagram";
 
 interface McqFlatA4ViewProps {
@@ -60,8 +61,11 @@ function SingleMcqItem({
 }) {
   const rawDiag = includeStimulus ? q.stimulus_meta?.diagram : undefined;
   const parsedDiag = parseDiagramSafe(rawDiag);
+  const deduped = includeStimulus
+    ? deduplicateStimulusAndQuestion(q.stimulus_text, q.prompt_data?.question)
+    : { stimulus: "", question: q.prompt_data?.question ?? "" };
   let stimText =
-    includeStimulus && q.stimulus_text ? sanitizeText(q.stimulus_text) : "";
+    includeStimulus && deduped.stimulus ? sanitizeText(deduped.stimulus) : "";
   if (parsedDiag) {
     stimText = stimText.replace(/\[চিত্র যুক্ত করুন[^\]]*\]/g, "").trim();
     if (parsedDiag.type === "data_table" || parsedDiag.type === "truth_table") {

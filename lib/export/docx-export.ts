@@ -76,6 +76,7 @@ import {
   shouldUse2x2OptionGrid,
   type McqBoardBlock,
 } from "./mcq-board-layout";
+import { deduplicateStimulusAndQuestion } from "@/lib/rendering/rich-token-pipeline";
 import { splitForBijoyRuns } from "./unicode-to-bijoy";
 
 export type DocxFontMode = "unicode" | "bijoy";
@@ -278,6 +279,8 @@ function makeEnglishFormulaRuns(
     .replace(/\bKsp\b/g, "K_sp")
     .replace(/\bpKa\b/g, "pK_a")
     .replace(/\bKa\b/g, "K_a")
+    // Convert ASCII hydrate dot (e.g. `H2C2O4.2H2O` -> `H2C2O4·2H2O`)
+    .replace(/([A-Za-z0-9₀-₉])\.(\d+[A-Z])/g, "$1·$2")
     // Convert ASCII negative unit exponents without `^` (e.g. `K-1`, `mol-1`, `L-1`, `s-1`, `dm-3`)
     .replace(/\b(mol|kg|dm|cm|atm|Pa|K|L|s|m)-([1-4])\b/g, "$1^{-$2}")
     // Convert ASCII ion charges without `^` (e.g. `Zn2+`, `Cu2+`, `Mg2+`, `Ni2+`, `Fe3+`, `Ag+`, `SO42-`)
@@ -462,7 +465,7 @@ function makeMathAwareParagraphChildren(
 
   // Match explicit LaTeX \frac{a}{b} (with optional surrounding $...$) OR common board stacked fractions
   const fracRegex =
-    /\$?\s*\\frac\{([^{}]+)\}\{([^{}]+)\}\s*\$?|(?<![A-Za-z0-9:/])(M|RT|PV|nRT|P|V|n|1|3|2|5)\/(RT|M|nT|V|P|2|3|4|6)(?![A-Za-z0-9/])/g;
+    /\$?\s*\\frac\{([^{}]+)\}\{([^{}]+)\}\s*\$?|(?<![A-Za-z0-9:/])(M|RT|PV|nRT|d|P|V|n|1|3|2|5)\/(RT|M|nT|dx|dt|V|P|2|3|4|6)(?![A-Za-z0-9/])/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -580,7 +583,7 @@ function makeRichParagraphs(
 
     return new Paragraph({
       spacing: { after: opts?.spacingAfter ?? 60 },
-      children: makeTextRuns(line, fontMode, {
+      children: makeMathAwareParagraphChildren(line, fontMode, {
         bold: opts?.bold,
         size: opts?.size,
         color: opts?.color,
@@ -2600,9 +2603,13 @@ async function buildMcqBoardQuestionNodes(
   };
 
   // Optional individual stimulus & diagram/table/code (when not already rendered by shared group)
+  const dedupPair = includeStimulus
+    ? deduplicateStimulusAndQuestion(q.stimulus_text, q.prompt_data?.question)
+    : { stimulus: "", question: q.prompt_data?.question ?? "" };
+
   if (includeStimulus) {
     const parsedDiag = parseDiagramSafe(q.stimulus_meta?.diagram);
-    let stim = q.stimulus_text ? sanitizeText(q.stimulus_text) : "";
+    let stim = dedupPair.stimulus ? sanitizeText(dedupPair.stimulus) : "";
     if (parsedDiag) {
       stim = stim.replace(/\[চিত্র যুক্ত করুন[^\]]*\]/g, "").trim();
       if (parsedDiag.type === "data_table" || parsedDiag.type === "truth_table") {
